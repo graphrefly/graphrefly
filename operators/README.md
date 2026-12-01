@@ -250,6 +250,9 @@ dependencies its operator does not take; a callback name it does not know; an `u
 sink the trace did not subscribe; a batch that holds an `advance`, a `restore`, a `resolve` or a
 `reject`; a `replace` of a node that is not an operator node of the trace; and a `resolve` or a
 `reject` for a job that was not started or is already settled.
+The inner of a retry or a repeat is checked as a node is: the options under its `args` and the number
+of the dependencies it is given are its operator's, `of` holds no key but `op` and `args`, and its
+operator is one of the set that builds one node.
 
 A trace passes when every step's expectation is met, receiver by receiver, a payload-less `ERROR`
 matching any payload, and nothing arrives after the last step, as far as the package's language can

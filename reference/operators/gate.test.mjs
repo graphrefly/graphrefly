@@ -6,7 +6,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createGraph } from "../kernel/kernel.mjs";
+import { createGraph, format } from "../kernel/kernel.mjs";
 import { capture, restore } from "../modules/checkpoint.mjs";
 import { pausable, pauseRecipes } from "../modules/pause.mjs";
 import { gateRecipes, pause, valve } from "./gate.mjs";
@@ -63,4 +63,26 @@ test("the pause module's pausable is the pause operator's function and policies 
   assert.equal(mod.fn, op.fn);
   assert.deepEqual(mod.opts, op.opts);
   assert.equal(pauseRecipes["pause.pausable"](), gateRecipes["operators.pause"]());
+});
+
+// Found by graphrefly-ts while it wrote its pause operator (its F18): R-pause calls the lock state's
+// value a set and O-pause a list, and neither says what a value that is no list holds. The
+// reference read its length, so a string held a lock and null ended the pausable with an error of
+// the reference's own. The user, 2026-12-01: only a list holds locks, as O-pause already says of a
+// lock state left without a list by an INVALIDATE. No canonical trace holds this.
+test("a lock state whose value is no list holds no lock: the pause passes its source on and does not end", () => {
+  const run = (value) => {
+    const g = createGraph();
+    g.state("s", 1);
+    g.state("l", value);
+    pause(g, "p", "s", "l");
+    const from = (body) => { const start = g.trace.length; body(); return g.trace.slice(start).map(format); };
+    return { first: from(() => g.subscribe("k", "p")), next: from(() => g.set("s", 2)), ended: g.get("p").ended };
+  };
+  for (const value of ["A", "", 1, true, { A: true }, null]) {
+    assert.deepEqual(run(value), { first: ["k <- p: [START, DATA(1)]"], next: ["k <- p: [PENDING, DATA(2)]"], ended: null }, `a lock state that holds ${JSON.stringify(value)}`);
+  }
+  // A list holds its locks, as before.
+  assert.deepEqual(run(["A"]), { first: ["k <- p: [START]"], next: ["k <- p: [PENDING, RESOLVED]"], ended: null });
+  assert.deepEqual(run([]), { first: ["k <- p: [START, DATA(1)]"], next: ["k <- p: [PENDING, DATA(2)]"], ended: null });
 });

@@ -53,7 +53,9 @@ function valveFn(ctx) {
   if (completed(source)) ctx.down([["COMPLETE"]]);
 }
 
-export const isPaused = (control) => control.has && control.value.length > 0;
+// Only a list holds locks: a lock state without a value, or with a value that is no list, holds
+// none (the user, 2026-12-01; until then a string held one by its length and null threw).
+export const isPaused = (control) => control.has && Array.isArray(control.value) && control.value.length > 0;
 
 // Private state: the arrays held since the last source INVALIDATE, each as it arrived, which a
 // checkpoint saves. While

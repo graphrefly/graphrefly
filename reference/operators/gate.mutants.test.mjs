@@ -9,7 +9,7 @@ const OPEN = `  const open = control.has && control.value === true;`;
 const V_SEND = `  if (open) for (const w of source.waves) if (w.length) ctx.down(w.map((v) => ["DATA", v]));`;
 const V_END = `  if (completed(source)) ctx.down([["COMPLETE"]]);`;
 const V_POLICY = `valveFn, { ...gatePolicies, recipe: { ref: "operators.valve", config: null } }`;
-const PAUSED = `export const isPaused = (control) => control.has && control.value.length > 0;`;
+const PAUSED = `export const isPaused = (control) => control.has && Array.isArray(control.value) && control.value.length > 0;`;
 const P_HEAD = `  let held = ctx.state.get() ?? [];`;
 const P_INV = `  if (input.invalidated) {\n    held = [];\n    ctx.down([["INVALIDATE"]]);\n  }`;
 const P_SEEDED = `  if (ctx.seed !== undefined && !input.has) held = [];`;
