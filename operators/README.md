@@ -269,11 +269,14 @@ package that refuses one to its caller has not taken that step, and the trace is
 trace not run. Whether a package ships an operator is said once for
 the operator and not for each trace: the report lists the contracts' operators the package ships.
 A trace all of whose operators it ships is run, the other two reasons apart, and one that gives an
-operator what the package's does not take is a fail. An operator of the package that has a
-contract's name and is not listed is named in the report as not the contract's. A report names the
-root commit whose traces were read and the package's own revision. It is the package's and is kept
-there: the root keeps none and claims no runtime result. Its file and its place are the package's
-to choose.
+operator what the package's does not take is a fail. That is of what the contract's operator takes
+by its use, an argument or an option. A callback's result that O-common calls an error, one that is
+no value or no node, is another matter: where the types of a language cannot write such a callback,
+the language cannot carry the value, and the trace is not run for the second reason. An operator of
+the package that has a contract's name and is not listed is named in the report as not the
+contract's. A report names the root commit whose traces were read and the package's own revision.
+It is the package's and is kept there: the root keeps none and claims no runtime result. Its file
+and its place are the package's to choose.
 
 ## A review round
 

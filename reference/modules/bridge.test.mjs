@@ -270,3 +270,39 @@ test("C-1b: a value that is not bytes is a throw of the outbound node, so its ER
   s.set("x", 2);
   assert.match(String(seen.flat().find((m) => m[0] === "ERROR")?.[1]), /not bytes/);
 });
+
+// Found by graphrefly-rs (2026-12-03): R-bridge says that DATA values and ERROR payloads cross as
+// bytes and that any other value is a throw of the outbound node, and no scenario or test ended an
+// edge with an ERROR. The ERROR a throw produces carries the thrown error's message (R-failure), which
+// is no bytes, so a node that throws on an edge ends the outbound node unless the application encodes
+// its ERROR before the edge.
+test("C-1b: an ERROR whose payload is bytes crosses as its edge's terminal; one whose payload is not, a throw's own included, is a throw of the outbound node", () => {
+  // Bytes: the cause carries the ERROR, the receiver's inbound node ends with it, and the session goes on.
+  const crossed = oneHop();
+  crossed.ch.flush();
+  crossed.s.error("x", enc("e"));
+  assert.deepEqual(crossed.ch.queue.map((f) => f.edges.map((e) => [e.edge, e.arrays.map((a) => a.map((m) => m[0]))])), [[["x", [["ERROR"]]]]]);
+  assert.equal(crossed.s.get("out").ended, null, "the outbound node goes on");
+  crossed.ch.flush();
+  assert.deepEqual(crossed.got.x.slice(-1).map(body), [[["ERROR", "e"]]], "inbound x ends with the ERROR");
+  crossed.s.set("y", enc("y1"));
+  assert.deepEqual(crossed.ch.queue.map((f) => f.edges.map((e) => e.edge)), [["y"]], "and y still crosses");
+
+  // Not bytes: no cause is sent, and the outbound node ends with an ERROR of its own.
+  const refused = (end, more) => {
+    const hop = oneHop(more);
+    hop.ch.flush();
+    end(hop.s);
+    assert.deepEqual(hop.ch.queue, [], "nothing crosses");
+    assert.equal(hop.s.get("out").ended?.[0], "ERROR");
+    assert.match(String(hop.s.get("out").ended[1]), /sent a ERROR that is not bytes/);
+    hop.s.set("y", enc("y1"));
+    assert.deepEqual(hop.ch.queue, [], "the session is over: y no longer crosses either");
+  };
+  refused((s) => s.error("x", "e"));
+  // The ERROR of a throw: x2 throws at its second value.
+  refused((s) => s.set("x", enc("x1")), { xNode: (s) => s.node("x2", ["x"], (ctx) => {
+    if (ctx.deps[0].has && dec(ctx.deps[0].value) === "x1") throw new Error("boom");
+    for (const w of ctx.deps[0].waves) if (w.length) ctx.down(w.map((v) => ["DATA", v]));
+  }) });
+});
