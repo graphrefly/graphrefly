@@ -68,8 +68,8 @@ against the traces (graphrefly:D813). The root keeps no runtime result and claim
    `reference/operators/run-trace.mjs`, is one such runner and no part of the format. The report has
    one result for each trace: pass, fail, or not run for one of three reasons, and it names the
    operators the package ships, the root commit and the package's revision. It is kept in the
-   package. Time passes for the operators only by an `advance` step; how they come by their timers
-   is the package's. No package has written a runner from
+   package. Time passes for the operators only by an `advance` step; their timers are their graph's
+   (graphrefly:D832, 2026-12-02), and how a graph is given them is spelled by the package. No package has written a runner from
    that section yet, so that the section is enough alone is not shown: say what it lacks.
 2. **Hold what a trace cannot show with the package's own tests.** What a contract says is refused
    when an operator is built is of that kind.

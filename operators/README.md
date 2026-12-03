@@ -235,9 +235,11 @@ callback. A callback made to throw throws an error of the runner's own.
 What a runner gives the operators of a trace:
 
 - A clock it owns. For the time operators, and for a retry's or a repeat's delay, no time passes
-  but by an `advance` step: no timer fires otherwise, and none reads another time. How the operators
-  come by their timers is the package's: timers they are given, or the host's own put under the
-  runner's clock, as a test framework's fake timers do.
+  but by an `advance` step: no timer fires otherwise, and none reads another time. The operators' timers
+  are their graph's (graphrefly:D832): a runner gives its clock to the graph it builds, or, where a
+  package's graph runs on the host's timers by default, puts those under its clock, as a test
+  framework's fake timers do. The reference's operators are still given their timers as an argument
+  of their own, which that decision changes.
 - Jobs it owns. A latestAsync's `f` starts a job that only a `resolve` or a `reject` step settles.
   The jobs are kept in the order they were started, each under its node.
 - A registry for a `restore` step. The graph is captured, restored into a new one and run on from
