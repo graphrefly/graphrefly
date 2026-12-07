@@ -1,11 +1,13 @@
 // A clock a test owns, for the trace runner's `advance` step (operators/README.md, "A trace";
 // graphrefly:D813). Non-normative.
 //
-// An operator that needs time is given `timers`, { set(fn, ms) -> handle, clear(handle) }, and
-// never reads the time: it starts a timer and cancels it. On a host the two are the host's own
-// (setTimeout and clearTimeout); here they are this clock's, and no time passes but by
-// advance(ms). The user took this over putting the clock in place of the host's global timers
-// (2026-11-24: "传一个timers对象，这样比较flexible吧？", then "可以").
+// An operator that needs time waits on its graph's `timers`, { set(fn, ms) -> handle,
+// clear(handle) }, and never reads the time: it starts a timer and cancels it. On a host the two
+// are the host's own (setTimeout and clearTimeout); a graph given this clock's waits on them, and
+// no time passes but by advance(ms). The user took a timers object over putting the clock in
+// place of the host's global timers (2026-11-24: "传一个timers对象，这样比较flexible吧？", then
+// "可以"), and then that the graph gives it and no operator takes its own (graphrefly:D832,
+// 2026-12-02: "那我希望可以统一由图给").
 //
 // A timer fires when the clock reaches its due time, and a timer started by a firing is due from
 // that firing's time, so one advance over several periods fires each. node:test's mock timers

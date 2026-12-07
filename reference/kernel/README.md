@@ -28,7 +28,7 @@ semantics and invocation-read guards are exercised by the current tests.
 
 ## Surface
 
-The graph: `createGraph({ report, requireRecipe })` takes an optional host reporter and, with `requireRecipe: true`, refuses a computed instance without a recipe when it is asked for (R-node@3; any recipe but null or undefined passes, and the kernel never reads it). Then `state(id, initial)`, `node(id, deps, fn, { terminal, invalidate, quiet, setup, recipe, seed })`,
+The graph: `createGraph({ report, requireRecipe, timers })` takes an optional host reporter and, with `requireRecipe: true`, refuses a computed instance without a recipe when it is asked for (R-node@3; any recipe but null or undefined passes, and the kernel never reads it). `timers`, `{ set(fn, ms) -> handle, clear(handle) }`, are what the graph gives to what is built in it and waits, the host's when none are given (graphrefly:D832); the graph holds them as `timers` and the kernel calls neither function. Then `state(id, initial)`, `node(id, deps, fn, { terminal, invalidate, quiet, setup, recipe, seed })`,
 `subscribe(sinkId, id, callback?)`, `unsubscribe`, `replace(id, deps, fn, { setup, recipe })`, `set`, `invalidate`, `complete`, `error`, `batch`,
 `get(id)` (`active`, `has`, `value`, `ended`), `status(id)`, `describe()`, `idle()`, `privateState(id)`, `definition(id)` and `trace`.
 

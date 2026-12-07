@@ -5,13 +5,13 @@
 // Each is one node over its source, with its recipe in its definition. None takes a callback, and
 // this file imports nothing, so time.mutants.test.mjs can load edited copies of it.
 //
-// Time. An operator is given `timers`, { set(fn, ms) -> handle, clear(handle) }, and never reads
-// the time: it starts a timer and cancels it (the user, 2026-11-24). Without one it takes the
-// host's. Timers are not JSON, so a recipe cannot hold them: timeRecipes(timers) gives the
-// registry of a restore, bound to the timers the restoring host runs on. A timer's firing sends
-// through the ctx of the run that started it, after that run returned, so each firing is a wave
-// of its own (R-wave, O-common), and belongs to the lifetime: the cleanup clears what is still
-// running, and what a closed lifetime's ctx sends is dropped (R-lifetime).
+// Time. An operator waits on its graph's timers, g.timers, { set(fn, ms) -> handle,
+// clear(handle) }, and takes none of its own (graphrefly:D832); it never reads the time: it
+// starts a timer and cancels it (the user, 2026-11-24). Timers are not JSON, so no recipe holds
+// them: a restored operator waits on the timers of the graph its restore built. A timer's firing
+// sends through the ctx of the run that started it, after that run returned, so each firing is a
+// wave of its own (R-wave, O-common), and belongs to the lifetime: the cleanup clears what is
+// still running, and what a closed lifetime's ctx sends is dropped (R-lifetime).
 //
 // What is pending is private state, as JSON, and a checkpoint saves it; a running timer is not,
 // and a setup starts it again in full at a restored operator's first activation (R-checkpoint):
@@ -40,7 +40,6 @@ const errored = (d) => d.terminal?.[0] === "ERROR";
 const data = (values) => values.map((v) => ["DATA", v]);
 
 export const timePolicies = Object.freeze({ terminal: Object.freeze({ complete: "manual", error: "manual" }), invalidate: "manual" });
-export const hostTimers = Object.freeze({ set: (fn, ms) => setTimeout(fn, ms), clear: (handle) => clearTimeout(handle) });
 
 const positive = (ms) => Number.isInteger(ms) && ms >= 1;
 const checked = (name, ms) => {
@@ -235,9 +234,9 @@ function timeoutOf({ ms }, timers) {
 }
 
 const FACTORIES = { debounce: debounceOf, throttle: throttleOf, auditTime: auditTimeOf, delay: delayOf, bufferTime: bufferTimeOf, timeout: timeoutOf };
-const builder = (name) => (g, id, sourceId, ms, { timers = hostTimers } = {}) => {
+const builder = (name) => (g, id, sourceId, ms) => {
   checked(`${name} ${id}`, ms);
-  const { fn, setup } = FACTORIES[name]({ ms }, timers);
+  const { fn, setup } = FACTORIES[name]({ ms }, g.timers);
   return g.node(id, [sourceId], fn, { ...timePolicies, setup, recipe: { ref: `operators.${name}`, config: { ms } } });
 };
 
@@ -248,9 +247,9 @@ export const delay = builder("delay");
 export const bufferTime = builder("bufferTime");
 export const timeout = builder("timeout");
 
-// The registry of a restore, bound to the timers the restored operators run on. A recipe's
-// policies travel in the checkpoint with the node (R-checkpoint), so a factory gives the function
-// and its setup.
-export const timeRecipes = (timers = hostTimers) => Object.freeze(Object.fromEntries(
-  Object.entries(FACTORIES).map(([name, factory]) => [`operators.${name}`, (config) => factory(config ?? {}, timers)]),
+// The registry of a restore. A recipe's policies travel in the checkpoint with the node
+// (R-checkpoint), so a factory gives the function and its setup, on the timers of the graph the
+// restore builds.
+export const timeRecipes = Object.freeze(Object.fromEntries(
+  Object.entries(FACTORIES).map(([name, factory]) => [`operators.${name}`, (config, { g }) => factory(config ?? {}, g.timers)]),
 ));

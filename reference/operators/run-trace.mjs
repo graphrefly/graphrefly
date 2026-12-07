@@ -119,7 +119,8 @@ const higher = (mods, name, g, n) => {
   return mods["higher-order"][name](g, n.id, n.deps[0], followFn(mods["higher-order"].relay, config, g), { recipe: { ref: "trace.follow", config }, ...("capacity" in n.args && { capacity: n.args.capacity }) });
 };
 const TIMED = ["debounce", "throttle", "auditTime", "delay", "bufferTime", "timeout"];
-// `timers` are the run's clock's, which the time operators are given.
+// The time operators, retry and repeat wait on the timers of the graph they are built in, which
+// are the run's clock's (graphrefly:D832).
 // A catchError's handler is `follow`: it returns the node its `to` names, whatever the error. It
 // takes `into`, which writes the error it is called with to that state, and `throwsOn`, which
 // makes it throw when it is called with that error, after the call is recorded, so that a trace
@@ -169,12 +170,12 @@ const jobFn = (config, g, jobs) => (value, signal) => {
   return promise;
 };
 const policyArgs = (args) => Object.fromEntries(["maxAttempts", "initialMs", "factor", "maxMs"].filter((key) => key in args).map((key) => [key, args[key]]));
-const builders = (mods, timers, jobs) => { const all = {
+const builders = (mods, jobs) => { const all = {
   latestAsync: (g, n) => { const config = jobConfig(n); return mods.async.latestAsync(g, n.id, n.deps[0], jobFn(config, g, jobs), { recipe: { ref: "trace.job", config } }); },
   catchError: (g, n) => { const config = handlerConfig(n); return mods.recover.catchError(g, n.id, n.deps[0], handlerFn(mods.recover.relay, config, g), { recipe: { ref: "trace.handler", config } }); },
-  retry: (g, n) => mods.recover.retry(g, n.id, innerOf(all, g, n), policyArgs(n.args), { timers }),
-  repeat: (g, n) => mods.recover.repeat(g, n.id, innerOf(all, g, n), n.args.rounds, { retry: n.args.retry, timers }),
-  ...Object.fromEntries(TIMED.map((name) => [name, (g, n) => mods.time[name](g, n.id, n.deps[0], n.args.ms, { timers })])),
+  retry: (g, n) => mods.recover.retry(g, n.id, innerOf(all, g, n), policyArgs(n.args)),
+  repeat: (g, n) => mods.recover.repeat(g, n.id, innerOf(all, g, n), n.args.rounds, { retry: n.args.retry }),
+  ...Object.fromEntries(TIMED.map((name) => [name, (g, n) => mods.time[name](g, n.id, n.deps[0], n.args.ms)])),
   derived: (g, n) => mods.state.derived(g, n.id, n.deps, callback(n.args, g), { recipe: callbackRecipe(n.args) }),
   merge: (g, n) => mods.combine.merge(g, n.id, n.deps),
   withLatestFrom: (g, n) => mods.combine.withLatestFrom(g, n.id, n.deps[0], n.deps.slice(1)),
@@ -290,17 +291,17 @@ export function matches(got, expect) {
 // the step. A replace step gives an operator node of the trace a new instance of the same operator
 // and args over the dependencies it names: the node's builder runs on a graph whose node() is the
 // kernel's replace, which keeps the node's policies. An advance step moves the run's own clock
-// (clock.mjs), whose timers the time operators are given; no other step takes time, and a restore
-// leaves the captured graph's timers behind. `reverse` fires timers due at the same instant
+// (clock.mjs), whose timers the run's graph is given, as is the graph of a restore; no other step
+// takes time, and a restore leaves the captured graph's timers behind. `reverse` fires timers due at the same instant
 // in the other order, which no expectation rests on. `late()` is what any sink received after the
 // last step returned.
 function session(trace, edited = {}, { reverse = false } = {}) {
   const mods = { ...MODULES, ...edited };
   const clock = createClock({ reverse });
   const jobs = [];
-  const build = builders(mods, clock.timers, jobs);
-  const registry = { ...mods.time.timeRecipes(clock.timers), ...mods.recover.recoverRecipes(clock.timers), ...mods.notifier.notifierRecipes, ...mods.transform.transformRecipes, ...mods.accumulate.accumulateRecipes, ...mods.compare.compareRecipes, ...mods.select.selectRecipes, ...mods.combine.combineRecipes, ...mods.state.stateRecipes, ...mods.gate.gateRecipes, ...mods["higher-order"].higherOrderRecipes, ...mods.async.asyncRecipes, ...helperRecipes(mods, jobs) };
-  let g = createGraph();
+  const build = builders(mods, jobs);
+  const registry = { ...mods.time.timeRecipes, ...mods.recover.recoverRecipes, ...mods.notifier.notifierRecipes, ...mods.transform.transformRecipes, ...mods.accumulate.accumulateRecipes, ...mods.compare.compareRecipes, ...mods.select.selectRecipes, ...mods.combine.combineRecipes, ...mods.state.stateRecipes, ...mods.gate.gateRecipes, ...mods["higher-order"].higherOrderRecipes, ...mods.async.asyncRecipes, ...helperRecipes(mods, jobs) };
+  let g = createGraph({ timers: clock.timers });
   const sinks = new Set();
   const request = (step) => {
     const [kind, a, b] = step;
@@ -340,7 +341,7 @@ function session(trace, edited = {}, { reverse = false } = {}) {
   };
   // Makes one step, and gives a reader of what the sinks received since it began.
   const take = (step) => {
-    if (step[0] === "restore") { g = restore(JSON.parse(JSON.stringify(capture(g))), registry); sinks.clear(); clock.drop(); return () => []; }
+    if (step[0] === "restore") { g = restore(JSON.parse(JSON.stringify(capture(g))), registry, { timers: clock.timers }); sinks.clear(); clock.drop(); return () => []; }
     const on = g;
     const start = on.trace.length;
     if (step[0] === "advance") clock.advance(step[1]);
@@ -389,7 +390,7 @@ export const runTrace = (trace, edited) => runTraceOn(trace, edited).got;
 
 // A trace passes when every step matches and nothing more arrives within one turn of the event
 // loop after the last step, which catches a promise or an immediate timer the run started; a
-// host timer of a few milliseconds, started beside the timers an operator is given, is past this
+// host timer of a few milliseconds, started beside the graph's timers, is past this
 // check.
 export async function passes(trace, edited) {
   return (await differing(trace, edited)).size === 0;

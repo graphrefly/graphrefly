@@ -26,15 +26,14 @@
 //              is an owner of one round, repeat(inner, rounds) one whose rounds may each have a
 //              retry policy.
 //
-// Time. A retry's delay runs on the `timers` the operator is given,
-// { set(fn, ms) -> handle, clear(handle) }, or the host's (the user, 2026-11-24, as of the time
-// family). Timers are not JSON, so recoverRecipes(timers) gives a restore's registry.
+// Time. A retry's delay runs on its graph's timers, g.timers, { set(fn, ms) -> handle,
+// clear(handle) }, and an owner takes none of its own (graphrefly:D832). Timers are not JSON, so
+// no recipe holds them: a restored owner waits on the timers of the graph its restore built.
 
 const completed = (d) => d.terminal?.[0] === "COMPLETE";
 const errored = (d) => d.terminal?.[0] === "ERROR";
 const data = (values) => values.map((v) => ["DATA", v]);
 
-export const hostTimers = Object.freeze({ set: (fn, ms) => setTimeout(fn, ms), clear: (handle) => clearTimeout(handle) });
 export const recoverPolicies = Object.freeze({ terminal: Object.freeze({ complete: "manual", error: "manual" }), invalidate: "manual" });
 
 export const relay = (ctx) => {
@@ -110,8 +109,9 @@ export function retryDelayMs(policy, failedAttempt) {
 // The owner (R-restart). Private state is { round, failures, attempt, waiting, seen }: the round
 // that runs, the failures counted in it, the replaces this lifetime asked for, whether a retry
 // waits for its delay, and the last request of id/restart that was served.
-export function owner({ deps, rounds, retry }, { g, id }, timers = hostTimers) {
+export function owner({ deps, rounds, retry }, { g, id }) {
   const kernel = g;
+  const { timers } = g;
   const innerId = `${id}/inner`;
   const restartId = `${id}/restart`;
   const ends = () => deps.map((d) => kernel.get(d).ended);
@@ -213,7 +213,7 @@ export function owner({ deps, rounds, retry }, { g, id }, timers = hostTimers) {
 // The owner and its inner on a graph. `inner` is { deps, fn, options? }, the inner node's
 // definition: its options are its own policies, setup and recipe. With a recipe on the inner the
 // owner carries one too, and a checkpoint can restore both.
-export function owned(g, id, inner, { rounds = 1, retry = retryPolicy(), timers = hostTimers } = {}) {
+export function owned(g, id, inner, { rounds = 1, retry = retryPolicy() } = {}) {
   const deps = [...inner.deps]; // its own list: a caller that changes its list afterwards changes nothing here
   const innerId = `${id}/inner`;
   const restartId = `${id}/restart`;
@@ -224,7 +224,7 @@ export function owned(g, id, inner, { rounds = 1, retry = retryPolicy(), timers 
   // not release the last hold on them: upstream stays active across attempts (C5a, 2026-11-10).
   // The owner reads only the inner and the restart state.
   const config = { deps, rounds, retry };
-  const built = owner(config, { g, id }, timers);
+  const built = owner(config, { g, id });
   g.node(id, [...deps, innerId, restartId], built.fn, {
     ...recoverPolicies, setup: built.setup,
     ...(options.recipe && { recipe: { ref: "restart.owner", config } }),
@@ -234,20 +234,20 @@ export function owned(g, id, inner, { rounds = 1, retry = retryPolicy(), timers 
 
 const positive = (n) => Number.isInteger(n) && n >= 1;
 
-export function retry(g, id, inner, policy, { timers } = {}) {
-  return owned(g, id, inner, { retry: retryPolicy(policy), timers });
+export function retry(g, id, inner, policy) {
+  return owned(g, id, inner, { retry: retryPolicy(policy) });
 }
 
 // rounds is a positive integer and counts every round, the first included; with a retry policy
 // each round has its attempts (the user, 2026-11-24).
-export function repeat(g, id, inner, rounds, { retry: policy, timers } = {}) {
+export function repeat(g, id, inner, rounds, { retry: policy } = {}) {
   if (!positive(rounds)) throw new RangeError(`repeat ${id}: rounds is a positive integer`);
-  return owned(g, id, inner, { rounds, retry: retryPolicy(policy), timers });
+  return owned(g, id, inner, { rounds, retry: retryPolicy(policy) });
 }
 
-// The registry of a restore, bound to the timers the restored owners run on.
-export const recoverRecipes = (timers = hostTimers) => Object.freeze({
+// The registry of a restore.
+export const recoverRecipes = Object.freeze({
   "recover.catchError": ({ handler, ...config }, at) => catchErrorOf(config, at, at.make(handler.ref, handler.config).fn),
   "recover.relay": () => relay,
-  "restart.owner": (config, at) => owner(config, at, timers),
+  "restart.owner": (config, at) => owner(config, at),
 });

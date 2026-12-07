@@ -1,30 +1,30 @@
 // What the canonical traces (operators/traces.jsonl, run by traces.test.mjs) cannot say about the
 // time operators, because a trace only builds well-formed graphs and reads only sinks: that each
-// carries a recipe and is restored on the timers its registry is bound to, that an ms which is not
+// carries a recipe and is restored on the timers its restore is given, that an ms which is not
 // a positive integer is refused, that what is pending is saved as JSON, that no timer is left
-// running when a lifetime closes, and that without timers of its own an operator runs on the
-// host's.
+// running when a lifetime closes, and that in a graph given no timers an operator runs on the
+// host's. graph-timers.test.mjs says whose timers an operator waits on (graphrefly:D832).
 
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createGraph } from "../kernel/kernel.mjs";
 import { capture, restore } from "../modules/checkpoint.mjs";
 import { createClock } from "./clock.mjs";
-import { auditTime, bufferTime, debounce, delay, hostTimers, throttle, timeout, timeRecipes } from "./time.mjs";
+import { auditTime, bufferTime, debounce, delay, throttle, timeout, timeRecipes } from "./time.mjs";
 
 const ALL = { debounce, throttle, auditTime, delay, bufferTime, timeout };
 const data = (messages) => messages.flat().filter((m) => m[0] === "DATA").map((m) => m[1]);
 
-test("each time operator carries a recipe with its ms, so a graph that requires recipes accepts all six, and a restore builds them on the timers its registry is bound to", () => {
+test("each time operator carries a recipe with its ms, so a graph that requires recipes accepts all six, and a restore builds them on the timers it is given", () => {
   const clock = createClock();
-  const g = createGraph({ requireRecipe: true });
+  const g = createGraph({ requireRecipe: true, timers: clock.timers });
   g.state("s", 1);
-  for (const [name, build] of Object.entries(ALL)) build(g, name, "s", 100, { timers: clock.timers });
+  for (const [name, build] of Object.entries(ALL)) build(g, name, "s", 100);
   assert.deepEqual(Object.keys(ALL).map((name) => g.definition(name).recipe), Object.keys(ALL).map((name) => ({ ref: `operators.${name}`, config: { ms: 100 } })));
   for (const name of Object.keys(ALL)) g.subscribe("k", name);
   const saved = JSON.parse(JSON.stringify(capture(g)));
   const later = createClock();
-  const r = restore(saved, timeRecipes(later.timers), { requireRecipe: true });
+  const r = restore(saved, timeRecipes, { requireRecipe: true, timers: later.timers });
   const got = [];
   for (const name of Object.keys(ALL)) r.subscribe("k", name, (messages) => got.push([name, ...data([messages])]));
   assert.equal(later.running, 5, "the debounce's interval, the audit window, the delayed value, the buffer window and the timeout's deadline; the throttle's interval is not kept");
@@ -40,9 +40,9 @@ test("an ms that is not a positive integer is refused when the operator is built
       g.state("s", 1);
       assert.throws(() => build(g, "x", "s", ms), /ms is a positive integer/, `${name}(${ms})`);
       assert.deepEqual(g.describe().map((node) => node.id), ["s"], `${name}(${ms}): no node is left behind`);
-      assert.throws(() => timeRecipes()[`operators.${name}`]({ ms }), /ms is a positive integer/, `${name} recipe ${ms}`);
+      assert.throws(() => timeRecipes[`operators.${name}`]({ ms }, { g }), /ms is a positive integer/, `${name} recipe ${ms}`);
     }
-    assert.throws(() => timeRecipes()[`operators.${name}`](null), /ms is a positive integer/, `${name}: a recipe without a configuration`);
+    assert.throws(() => timeRecipes[`operators.${name}`](null, { g: createGraph() }), /ms is a positive integer/, `${name}: a recipe without a configuration`);
   }
 });
 
@@ -50,9 +50,9 @@ test("an ms that is not a positive integer is refused when the operator is built
 // kept what is pending in something else, and a trace that throws shows nothing at a sink.
 test("what is pending is captured as JSON: a debounce's and an auditTime's candidate, a delay's queue with its INVALIDATE and COMPLETE, a bufferTime's payloads; a throttle and a timeout keep nothing", () => {
   const clock = createClock();
-  const g = createGraph();
+  const g = createGraph({ timers: clock.timers });
   g.state("s");
-  for (const [name, build] of Object.entries(ALL)) { build(g, name, "s", 100, { timers: clock.timers }); g.subscribe("k", name); }
+  for (const [name, build] of Object.entries(ALL)) { build(g, name, "s", 100); g.subscribe("k", name); }
   g.set("s", 1);
   g.batch(() => { g.set("s", 2); g.set("s", 3); });
   clock.advance(10);
@@ -68,9 +68,9 @@ test("what is pending is captured as JSON: a debounce's and an auditTime's candi
     { invalidate: false, arrays: [[4]], complete: true },
   ] });
 
-  const h = createGraph();
+  const h = createGraph({ timers: clock.timers });
   h.state("s");
-  for (const [name, build] of Object.entries(ALL)) { build(h, name, "s", 100, { timers: clock.timers }); h.subscribe("k", name); }
+  for (const [name, build] of Object.entries(ALL)) { build(h, name, "s", 100); h.subscribe("k", name); }
   h.set("s", 1);
   h.batch(() => { h.set("s", 2); h.set("s", 3); });
   const pending = capture(h);
@@ -83,9 +83,9 @@ test("a lifetime's timers go with it: none runs after the operator deactivates, 
   for (const [name, build] of Object.entries(ALL)) {
     for (const end of ["unsubscribe", "complete", "error"]) {
       const clock = createClock();
-      const g = createGraph();
+      const g = createGraph({ timers: clock.timers });
       g.state("s");
-      build(g, "x", "s", 100, { timers: clock.timers });
+      build(g, "x", "s", 100);
       const got = [];
       g.subscribe("k", "x", (messages) => got.push(...messages));
       g.set("s", 1);
@@ -106,9 +106,9 @@ test("a lifetime's timers go with it: none runs after the operator deactivates, 
 test("while it is active an operator runs no more timers than it needs: one interval, window or deadline, and one for each item a delay holds", () => {
   const running = (name, values) => {
     const clock = createClock();
-    const g = createGraph();
+    const g = createGraph({ timers: clock.timers });
     g.state("s");
-    ALL[name](g, name, "s", 100, { timers: clock.timers });
+    ALL[name](g, name, "s", 100);
     g.subscribe("k", name);
     for (const v of values) { g.set("s", v); clock.advance(10); }
     return clock.running;
@@ -117,7 +117,7 @@ test("while it is active an operator runs no more timers than it needs: one inte
     [["debounce", 1], ["throttle", 1], ["auditTime", 1], ["delay", 3], ["bufferTime", 1], ["timeout", 1]]);
 });
 
-test("without timers of its own an operator runs on the host's, and so does a registry", (t) => {
+test("in a graph given no timers an operator runs on the host's, and so does one restored into such a graph", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const g = createGraph();
   g.state("s");
@@ -130,9 +130,8 @@ test("without timers of its own an operator runs on the host's, and so does a re
   t.mock.timers.tick(1);
   assert.deepEqual(got, [1]);
   g.set("s", 2);
-  const r = restore(JSON.parse(JSON.stringify(capture(g))), timeRecipes());
+  const r = restore(JSON.parse(JSON.stringify(capture(g))), timeRecipes);
   r.subscribe("k", "x", (messages) => got.push(...data([messages])));
   t.mock.timers.tick(50);
   assert.deepEqual(got, [1, 1, 2, 2], "the original and the restored delay, each on the host's timers; the restored sink's snapshot is the second 1");
-  assert.equal(typeof hostTimers.set, "function");
 });

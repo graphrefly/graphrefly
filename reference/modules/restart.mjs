@@ -68,6 +68,5 @@ export function restartableOf(g, id) {
   return { id, innerId: `${id}/inner`, restart() { g.set(restartId, (n) => (n ?? 0) + 1); } };
 }
 
-// The owner runs its retry delays on the host's timers here; an operator that is given timers of
-// its own (reference/operators/recover.mjs) brings a registry bound to them.
-export const restartRecipes = Object.freeze({ "restart.owner": recoverRecipes()["restart.owner"] });
+// The owner runs its retry delays on its graph's timers (graphrefly:D832).
+export const restartRecipes = Object.freeze({ "restart.owner": recoverRecipes["restart.owner"] });

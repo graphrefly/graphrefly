@@ -1,6 +1,6 @@
 // What the canonical traces (operators/traces.jsonl, run by traces.test.mjs) cannot say about
 // catchError, retry and repeat, because a trace only builds well-formed graphs and reads only
-// sinks: that each carries a recipe and is restored on the timers its registry is bound to, what
+// sinks: that each carries a recipe and is restored on the timers its restore is given, what
 // is refused when one is built, what a capture holds, that a retry's timer goes with its
 // lifetime, that the retry policy here is the library's, and that the restart module is built on
 // the owner here.
@@ -12,7 +12,7 @@ import { capture, restore } from "../modules/checkpoint.mjs";
 import * as library from "../modules/resilience.mjs";
 import { restartable, restartableOf, restartRecipes } from "../modules/restart.mjs";
 import { createClock } from "./clock.mjs";
-import { catchError, hostTimers, owned, recoverPolicies, recoverRecipes, relay, repeat, retry, retryDelayMs, retryPolicy } from "./recover.mjs";
+import { catchError, owned, recoverPolicies, recoverRecipes, relay, repeat, retry, retryDelayMs, retryPolicy } from "./recover.mjs";
 
 const data = (messages) => messages.flat().filter((m) => m[0] === "DATA").map((m) => m[1]);
 // An inner that sends its source's values on and fails on "bad".
@@ -20,16 +20,16 @@ const fwd = () => (ctx) => {
   for (const v of ctx.deps[0].waves.flat()) ctx.down([v === "bad" ? ["ERROR", "bad"] : ["DATA", v]]);
 };
 const follow = (to) => () => ({ deps: [to], fn: relay, recipe: { ref: "recover.relay" } });
-const registry = (timers) => ({ ...recoverRecipes(timers), fwd, follow: (config) => follow(config.to) });
+const registry = { ...recoverRecipes, fwd, follow: (config) => follow(config.to) };
 const inner = () => ({ deps: ["s"], fn: fwd(), options: { recipe: { ref: "fwd" } } });
 
-test("each recover operator carries a recipe, so a graph that requires recipes accepts all three, and a restore builds them on the timers its registry is bound to", () => {
+test("each recover operator carries a recipe, so a graph that requires recipes accepts all three, and a restore builds them on the timers it is given", () => {
   const clock = createClock();
-  const g = createGraph({ requireRecipe: true });
+  const g = createGraph({ requireRecipe: true, timers: clock.timers });
   g.state("s", 1); g.state("r", "r1");
   catchError(g, "c", "s", follow("r"), { recipe: { ref: "follow", config: { to: "r" } } });
-  retry(g, "t", inner(), { maxAttempts: 3, initialMs: 100 }, { timers: clock.timers });
-  repeat(g, "p", inner(), 2, { timers: clock.timers });
+  retry(g, "t", inner(), { maxAttempts: 3, initialMs: 100 });
+  repeat(g, "p", inner(), 2);
   assert.deepEqual(g.definition("c").recipe, { ref: "recover.catchError", config: { sourceId: "s", handler: { ref: "follow", config: { to: "r" } } } });
   assert.deepEqual(g.definition("t").recipe, { ref: "restart.owner", config: { deps: ["s"], rounds: 1, retry: { maxAttempts: 3, initialMs: 100, factor: 1 } } });
   assert.deepEqual(g.definition("p").recipe, { ref: "restart.owner", config: { deps: ["s"], rounds: 2, retry: { maxAttempts: 1, initialMs: 0, factor: 1 } } });
@@ -38,7 +38,7 @@ test("each recover operator carries a recipe, so a graph that requires recipes a
   g.set("s", "bad"); // the retry waits; catchError keeps following its source, which has not ended
   assert.equal(clock.running, 1);
   const later = createClock();
-  const r = restore(JSON.parse(JSON.stringify(capture(g))), registry(later.timers), { requireRecipe: true });
+  const r = restore(JSON.parse(JSON.stringify(capture(g))), registry, { requireRecipe: true, timers: later.timers });
   const got = { c: [], t: [], p: [] };
   for (const id of ["c", "t", "p"]) r.subscribe("k", id, (messages) => got[id].push(...messages.filter((m) => !["START", "PENDING", "RESOLVED"].includes(m[0]))));
   assert.equal(later.running, 1, "the restored retry waits again, on the restore's timers");
@@ -97,9 +97,9 @@ test("the retry policy here is the library's: the same policies, refusals and de
 // changed is saved with them.
 test("a capture holds an owner's round, failures and waiting retry as JSON, and a switched catchError's selection with its replacement's recipe", () => {
   const clock = createClock();
-  const g = createGraph();
+  const g = createGraph({ timers: clock.timers });
   g.state("s", 1); g.state("e"); g.state("r", "r1");
-  repeat(g, "p", inner(), 3, { retry: { maxAttempts: 2, initialMs: 100 }, timers: clock.timers });
+  repeat(g, "p", inner(), 3, { retry: { maxAttempts: 2, initialMs: 100 } });
   catchError(g, "c", "e", follow("r"), { recipe: { ref: "follow", config: { to: "r" } } });
   g.subscribe("k", "p"); g.subscribe("k", "c");
   g.set("s", "bad");
@@ -133,9 +133,9 @@ test("a replacement that is placed again after a deactivation keeps its recipe, 
 test("a waiting retry's timer goes with its lifetime: none runs after the owner deactivates or ends, and none while no retry waits", () => {
   for (const end of ["unsubscribe", "error"]) {
     const clock = createClock();
-    const g = createGraph();
+    const g = createGraph({ timers: clock.timers });
     g.state("s", 1);
-    retry(g, "t", inner(), { maxAttempts: 3, initialMs: 100 }, { timers: clock.timers });
+    retry(g, "t", inner(), { maxAttempts: 3, initialMs: 100 });
     const got = [];
     g.subscribe("k", "t", (messages) => got.push(...messages));
     assert.equal(clock.running, 0);
@@ -149,7 +149,7 @@ test("a waiting retry's timer goes with its lifetime: none runs after the owner 
   }
 });
 
-test("without timers of its own an owner waits on the host's, and so does a registry", (t) => {
+test("in a graph given no timers an owner waits on the host's", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const g = createGraph();
   g.state("s", 1);
@@ -164,8 +164,7 @@ test("without timers of its own an owner waits on the host's, and so does a regi
   assert.deepEqual(got, [1, 2]);
   g.set("s", "bad"); // no attempt is left
   assert.equal(g.get("t").ended?.[0], "ERROR");
-  assert.equal(typeof hostTimers.set, "function");
-  assert.equal(typeof recoverRecipes()["restart.owner"], "function");
+  assert.equal(typeof recoverRecipes["restart.owner"], "function");
 });
 
 test("the restart module's restartable is the owner here under the same recipe, with the handle of an outside request", () => {

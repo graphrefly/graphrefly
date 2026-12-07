@@ -238,8 +238,7 @@ What a runner gives the operators of a trace:
   but by an `advance` step: no timer fires otherwise, and none reads another time. The operators' timers
   are their graph's (graphrefly:D832): a runner gives its clock to the graph it builds, or, where a
   package's graph runs on the host's timers by default, puts those under its clock, as a test
-  framework's fake timers do. The reference's operators are still given their timers as an argument
-  of their own, which that decision changes.
+  framework's fake timers do.
 - Jobs it owns. A latestAsync's `f` starts a job that only a `resolve` or a `reject` step settles.
   The jobs are kept in the order they were started, each under its node.
 - A registry for a `restore` step. The graph is captured, restored into a new one and run on from

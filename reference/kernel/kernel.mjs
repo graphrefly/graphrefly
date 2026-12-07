@@ -110,7 +110,13 @@ export function format(entry) {
   return `${entry.to} <- ${entry.from}: [${body}]`;
 }
 
-export function createGraph({ report: hostReport, requireRecipe = false } = {}) {
+// The host's timers, { set(fn, ms) -> handle, clear(handle) }: what a graph holds when it was
+// given none.
+export const hostTimers = Object.freeze({ set: (fn, ms) => setTimeout(fn, ms), clear: (handle) => clearTimeout(handle) });
+
+// `timers` are what the graph gives to what is built in it and waits (graphrefly:D832). The
+// kernel holds them and calls neither function: where a timer comes from is no message behavior.
+export function createGraph({ report: hostReport, requireRecipe = false, timers = hostTimers } = {}) {
   const nodes = new Map();
   const trace = [];
   // K10, D812 (decided by the user 2026-11-18): a graph may be created to require a recipe on every
@@ -841,6 +847,7 @@ export function createGraph({ report: hostReport, requireRecipe = false } = {}) 
 
   return {
     trace,
+    timers,
     state(id, initial) { makeNode(id, "state", [], null, {}, initial); return id; },
     node(id, deps, fn, opts) { makeNode(id, "node", [...deps], fn, opts, undefined); return id; }, // its own list (R-node@4)
     subscribe(sinkId, id, cb) {
