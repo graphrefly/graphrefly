@@ -11,6 +11,7 @@ import { createGraph } from "../kernel/kernel.mjs";
 import { capture, restore } from "../modules/checkpoint.mjs";
 import * as library from "../modules/resilience.mjs";
 import { restartable, restartableOf, restartRecipes } from "../modules/restart.mjs";
+import { latestAsync } from "./async.mjs";
 import { createClock } from "./clock.mjs";
 import { catchError, owned, recoverPolicies, recoverRecipes, relay, repeat, retry, retryDelayMs, retryPolicy } from "./recover.mjs";
 
@@ -147,6 +148,96 @@ test("a waiting retry's timer goes with its lifetime: none runs after the owner 
     if (end === "unsubscribe") assert.equal(got.length, seen, "nothing arrives after the unsubscribe");
     assert.equal(clock.running, 0, `after ${end}`);
   }
+});
+
+// R-restart@3 (graphrefly:D834): once every dependency of the inner has ended, or one has ended
+// with ERROR, no attempt is made, whatever the inner's terminal policies. Under a manual policy a
+// fresh inner would have run on the terminal as input, and the owner does not ask what it would
+// make of it. A review of 2026-12-07 read R-restart@2's "under its auto policies" as limiting the
+// check; the user kept what the reference does.
+test("no attempt is made once every dependency has ended or one has ended with ERROR, whatever its inner's terminal policies", () => {
+  const sent = (messages) => messages.filter((m) => m[0] === "DATA" || m[0] === "ERROR" || m[0] === "COMPLETE");
+  // The same definition built fresh on the dependencies as they stand: what an attempt would have given.
+  const fresh = (g, deps, terminal) => {
+    const got = [];
+    g.node("fresh", deps, fwd(), { terminal });
+    g.subscribe("f", "fresh", (messages) => got.push(...sent(messages)));
+    return [got, g.get("fresh").ended];
+  };
+  const starts = (g) => { let n = 0; g.subscribe("i", "t/inner", (messages) => { if (messages.some((m) => m[0] === "START")) n += 1; }); return () => n; };
+
+  // Manual ERROR: u ends with ERROR beside the open v, and the inner, which leaves that alone, fails later.
+  {
+    const clock = createClock();
+    const g = createGraph({ timers: clock.timers });
+    g.state("v", 1); g.state("u", 0);
+    retry(g, "t", { deps: ["v", "u"], fn: fwd(), options: { terminal: { error: "manual" } } }, { maxAttempts: 3, initialMs: 100 });
+    const got = [];
+    g.subscribe("k", "t", (messages) => got.push(...sent(messages)));
+    const started = starts(g);
+    g.error("u", "gone");
+    assert.equal(g.get("t/inner").ended, null, "the inner is given u's ERROR as input and goes on");
+    // The inner is still open: a request is served without an attempt, and the owner goes on with it.
+    restartableOf(g, "t").restart();
+    g.set("v", 2);
+    assert.deepEqual([got, g.get("t").ended, started()], [[["DATA", 1], ["DATA", 2]], null, 1], "the request starts no new inner");
+    g.set("v", "bad");
+    assert.deepEqual([got.slice(2), g.get("t").ended, clock.running, started()], [[["ERROR", "bad"]], ["ERROR", "bad"], 0, 1], "the owner ends at once: no timer and no new inner");
+    g.set("v", "good");
+    assert.deepEqual(fresh(g, ["v", "u"], { error: "manual" }), [[["DATA", "good"]], null], "though a fresh inner would have gone on");
+  }
+  // Manual COMPLETE: the inner fails, and u is written and completes while the retry waits.
+  {
+    const clock = createClock();
+    const g = createGraph({ timers: clock.timers });
+    g.state("u", 1);
+    retry(g, "t", { deps: ["u"], fn: fwd(), options: { terminal: { complete: "manual" } } }, { maxAttempts: 3, initialMs: 100 });
+    const got = [];
+    g.subscribe("k", "t", (messages) => got.push(...sent(messages)));
+    const started = starts(g);
+    g.set("u", "bad");
+    g.set("u", "good");
+    g.complete("u");
+    assert.deepEqual([got, g.get("t").ended, clock.running], [[["DATA", 1]], null, 1], "nothing is decided while the retry waits");
+    clock.advance(100);
+    assert.deepEqual([got.slice(1), g.get("t").ended, started()], [[["ERROR", "bad"]], ["ERROR", "bad"], 1], "the owner ends with its inner's ERROR when the delay has passed, and no new inner starts");
+    assert.deepEqual(fresh(g, ["u"], { complete: "manual" }), [[["DATA", "good"]], null], "though a fresh inner would have gone on");
+  }
+});
+
+// The case the user was shown before keeping graphrefly:D834 ("保留现状", 2026-12-07): latestAsync
+// has manual policies, and a fresh one on a source that has completed runs its job on the source's
+// value, sends the result and completes. A retry over it still ends with its source.
+test("a retry over a latestAsync does not run the failed job again once its source has completed, and does while the source is open", async () => {
+  const settled = () => new Promise((resolve) => setImmediate(resolve));
+  const after = async (end) => {
+    const clock = createClock();
+    const g = createGraph({ timers: clock.timers });
+    g.state("s");
+    let calls = 0;
+    const job = async (v) => { calls += 1; if (calls === 1) throw new Error("down"); return `got ${v}`; };
+    let definition;
+    latestAsync(Object.create(g, { node: { value: (id, deps, fn, options) => { definition = { deps, fn, options }; } } }), "t/inner", "s", job);
+    retry(g, "t", definition, { maxAttempts: 3, initialMs: 100 });
+    const got = [];
+    g.subscribe("k", "t", (messages) => got.push(...messages.filter((m) => m[0] === "DATA" || m[0] === "ERROR" || m[0] === "COMPLETE")));
+    g.set("s", "a");
+    if (end) g.complete("s");
+    await settled(); // the first job rejects
+    clock.advance(100);
+    await settled();
+    return [calls, got, g.get("t").ended];
+  };
+  assert.deepEqual(await after(false), [2, [["DATA", "got a"]], null]);
+  assert.deepEqual(await after(true), [1, [["ERROR", "down"]], ["ERROR", "down"]]);
+  // What an attempt would have given: a fresh latestAsync on the completed source.
+  const g = createGraph();
+  g.state("s", "a"); g.complete("s");
+  const got = [];
+  latestAsync(g, "fresh", "s", async (v) => `got ${v}`);
+  g.subscribe("k", "fresh", (messages) => got.push(...messages.filter((m) => m[0] === "DATA" || m[0] === "COMPLETE")));
+  await settled();
+  assert.deepEqual(got, [["DATA", "got a"], ["COMPLETE"]]);
 });
 
 test("in a graph given no timers an owner waits on the host's", (t) => {

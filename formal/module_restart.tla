@@ -237,7 +237,7 @@ InvalidateThenRequest ==
 \* ended, no attempt is made and the owner ends with the inner's ERROR.
 \* The composition's side of a timer firing, as restart.mjs's replace has it: nothing when the
 \* attempt is no longer the one the timer was armed for, and else the record cleared and the retry
-\* made, or dropped with the inner's end when a fresh inner would end at once. The current timer
+\* made, or dropped with the inner's end when U has ended. The current timer
 \* and a superseded one both fire through this, so the guard is what makes the second inert.
 Fire(s0, t) ==
   IF ~(s0.st # NoSt /\ t.tok = s0.st.attempt) THEN s0

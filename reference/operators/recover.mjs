@@ -172,10 +172,12 @@ export function owner({ deps, rounds, retry }, { g, id }) {
 
     const end = inner.terminal;
     let delay = 0;
-    // No attempt when a fresh inner would end at once on its dependencies' snapshots (P5): under
-    // its auto policies, when every dependency has ended or one has ended with ERROR. Then the
-    // owner ends with the inner. One ended dependency among open ones does not stop a retry
-    // (fixed 2026-11-09 after a review found a completed config blocking every retry).
+    // No attempt once every dependency has ended or one has ended with ERROR (P5), whatever the
+    // inner's terminal policies (R-restart@3, graphrefly:D834): under the auto policies a fresh
+    // inner would end at once on those snapshots, and under a manual one the owner does not ask
+    // what its function would make of them. Then the owner ends with the inner. One ended
+    // dependency among open ones does not stop a retry (fixed 2026-11-09 after a review found a
+    // completed config blocking every retry).
     const restartable = !wouldEndAtOnce();
     let again = restartable && requested !== st.seen;
     st.seen = requested;

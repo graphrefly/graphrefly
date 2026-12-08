@@ -43,10 +43,10 @@ import { assertLocalName } from "../kernel/kernel.mjs";
 // 2026-11-19). When the owner deactivates without having ended, an inner
 // that has ended is replaced too, so the owner's next activation starts a fresh inner, as a
 // new subscription does in TS, rather than on the ended inner's snapshot; with no other
-// subscriber it is inactive, so only its definition is renewed. No restart is attempted when a
-// fresh inner would end at once on its dependencies' snapshots (P5), sending their last values
-// again round after round: under the inner's auto policies, when every dependency has ended or
-// one has ended with ERROR.
+// subscriber it is inactive, so only its definition is renewed. No restart is attempted once
+// every dependency has ended or one has ended with ERROR (P5): under the auto policies a fresh
+// inner would end at once on those snapshots, sending their last values again round after round,
+// and the inner's policies are not asked (R-restart@3, graphrefly:D834).
 
 import { owned, recoverRecipes } from "../operators/recover.mjs";
 import { retryPolicy } from "./resilience.mjs";

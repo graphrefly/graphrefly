@@ -379,7 +379,7 @@ served; the check on the retry's firing dropped, or the owner then not ended.
 | `rounds` and `retry` | O7's attempts and backoff; `rounds` is TS `repeat`'s count, `retry` the shared policy |
 | The owner holding the inner's dependencies, ahead of the inner | An ended inner releases them at once (R-lifetime), so without the hold an upstream closed and opened again at every attempt (C5a) |
 | Renewing an ended inner when the owner deactivates | Without it the owner's next activation would start on the ended inner's snapshot |
-| No restart when a fresh inner would end at once (every dependency ended, or one ended with ERROR) | Without it each round would end at once and resend the upstream's last value; with unlimited rounds, for good. Until a 2026-11-09 review it was "any dependency ended", which let a completed configuration block every retry |
+| No restart once every dependency has ended, or one has ended with ERROR, whatever the inner's terminal policies (R-restart@3) | Without it each round would end at once and resend the upstream's last value; with unlimited rounds, for good. Until a 2026-11-09 review it was "any dependency ended", which let a completed configuration block every retry |
 | `seen` and `attempt` in the owner's private state | A request is served once, and a delayed retry only replaces the attempt that failed; both are per lifetime, like the rest of the owner's state |
 
 ## Retry policy ([resilience.mjs](resilience.mjs), [resilience.test.mjs](resilience.test.mjs))
