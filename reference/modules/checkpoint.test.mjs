@@ -1799,6 +1799,25 @@ test("a recipe changed after it was given or read is captured as it was given, a
   assert.deepEqual(during(g, () => g.set("a", 4)), ["k <- p: [PENDING, DATA(5)]"], "as the live one");
 });
 
+// R-node@4 and R-checkpoint@3, on a configuration that is JSON and has an own key named __proto__
+// (graphrefly:B157): the capture holds the key, and the restore's factory is given it.
+test("a recipe configuration with an own key named __proto__ is captured and restored with it", () => {
+  const given = [];
+  const reg = { ...registry(), plus: (config) => { given.push(JSON.stringify(config)); return (ctx) => ctx.down([["DATA", ctx.deps[0].value + config.k]]); } };
+  const g = createGraph();
+  g.state("a", 1);
+  const text = '{"__proto__":{"x":1},"k":2}';
+  node(g, reg, "p", ["a"], "plus", JSON.parse(text));
+  const cp = roundTrip(capture(g));
+  assert.equal(JSON.stringify(cp.nodes.find((n) => n.id === "p").recipe.config), text);
+  given.length = 0;
+  const r = restore(cp, reg);
+  assert.deepEqual(given, [text], "the factory is given the configuration with the key");
+  assert.equal(JSON.stringify(r.definition("p").recipe.config), text);
+  r.subscribe("k", "p");
+  assert.deepEqual(during(r, () => r.set("a", 4)), ["k <- p: [PENDING, DATA(6)]"]);
+});
+
 // graphrefly:D825: R-checkpoint's comparison by held value stands. A restored node receives no
 // waves until its first activation, so an equal value its dependency sent again meanwhile is not
 // an occurrence for it; a host that must not lose one subscribes before writing upstream.

@@ -70,7 +70,9 @@ const copyData = (value, seen = new Map()) => {
   const proto = Object.getPrototypeOf(value);
   if (proto !== Object.prototype && proto !== null) return value;
   const out = {}; seen.set(value, out);
-  for (const [key, item] of Object.entries(value)) out[key] = copyData(item, seen);
+  // Each key is defined, not assigned: JSON.parse gives an own key named __proto__, and assigning
+  // it would set the copy's prototype and lose the key (until 2026-12-07, graphrefly:B157).
+  for (const [key, item] of Object.entries(value)) Object.defineProperty(out, key, { value: copyData(item, seen), writable: true, enumerable: true, configurable: true });
   return out;
 };
 

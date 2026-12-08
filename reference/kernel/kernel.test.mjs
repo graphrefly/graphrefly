@@ -1524,6 +1524,22 @@ test("definition: what a recipe holds that is not plain data is kept as it is, a
   assert.notEqual(copy, loop);
 });
 
+// R-node@4: a recipe is kept as it was given. JSON.parse gives an object an own key named
+// __proto__, which an assignment to a plain object takes for its prototype instead: until
+// 2026-12-07 the kernel's copy lost the key and gave the copy that prototype (graphrefly:B157).
+test("definition: a recipe keeps an own key named __proto__, at any depth, and the copy keeps its own prototype", () => {
+  const g = createGraph();
+  g.state("a", 1);
+  const config = JSON.parse('{"__proto__":{"x":1},"k":2,"list":[{"__proto__":3}]}');
+  g.node("p", ["a"], () => {}, { recipe: { ref: "r", config } });
+  const read = g.definition("p").recipe.config;
+  assert.deepEqual(Object.keys(read), ["__proto__", "k", "list"]);
+  assert.equal(Object.getPrototypeOf(read), Object.prototype);
+  assert.equal(JSON.stringify(read), JSON.stringify(config));
+  assert.equal(read.x, undefined, "the key's value is not what the copy inherits from");
+  assert.deepEqual(Object.keys(read.list[0]), ["__proto__"]);
+});
+
 // R-subscription@5 (graphrefly:D827): a request that would activate a node while a dependency its
 // seed names does not exist is refused and changes nothing. Until then the node, and every node
 // being activated on the way, was left marked active and half connected.
