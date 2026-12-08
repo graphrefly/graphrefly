@@ -60,6 +60,12 @@ test("an input given twice is refused when the operator is built, and a concat s
   assert.throws(() => derived(graph(), "x", ["a"], 0, { recipe }), /f is a function/);
 });
 
+test("a derived given no dependency is refused when it is built (O-derived@2)", () => {
+  const g = graph();
+  assert.throws(() => derived(g, "x", [], () => 7, { recipe }), /derived x: at least one dependency/);
+  assert.deepEqual(g.describe().map((node) => node.id), ["a", "b"], "nothing was built");
+});
+
 test("a concat whose saved position is not the source it depends on ends with an ERROR instead of waiting for good", () => {
   const g = graph();
   concat(g, "x", ["a", "b"]);
