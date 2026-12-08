@@ -240,6 +240,29 @@ test("a retry over a latestAsync does not run the failed job again once its sour
   assert.deepEqual(got, [["DATA", "got a"], ["COMPLETE"]]);
 });
 
+// R-restart: a delayed retry is dropped once another attempt has started. Its callback was inert
+// already; until 2026-12-07 its timer stayed with the clock until it fired or the lifetime closed,
+// one for every request made while a retry waited (the four-repository review's finding 8).
+test("a retry that another attempt replaced leaves no timer behind: one waits at a time", () => {
+  const clock = createClock();
+  const g = createGraph({ timers: clock.timers });
+  g.state("s", "bad");
+  retry(g, "t", inner(), { maxAttempts: 100, initialMs: 100 });
+  let starts = 0;
+  g.subscribe("k", "t");
+  g.subscribe("i", "t/inner", (messages) => { if (messages.some((m) => m[0] === "START")) starts += 1; });
+  const handle = restartableOf(g, "t");
+  const running = [clock.running];
+  for (let i = 0; i < 14; i += 1) { handle.restart(); running.push(clock.running); }
+  assert.deepEqual(running, Array(15).fill(1), "each request's attempt fails and waits; the retry before it is gone");
+  const before = starts;
+  clock.advance(100);
+  assert.deepEqual([starts - before, clock.running, g.get("t").ended], [1, 1, null], "one attempt starts, fails and waits");
+  g.set("s", 1);
+  clock.advance(100);
+  assert.deepEqual([clock.running, g.get("t").value], [0, 1], "and none waits once an attempt goes on");
+});
+
 test("in a graph given no timers an owner waits on the host's", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const g = createGraph();

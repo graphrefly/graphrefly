@@ -130,11 +130,24 @@ export function owner({ deps, rounds, retry }, { g, id }) {
   // unless the owner's lifetime has closed or another attempt has started by then. `end` is the
   // terminal the owner ends with when no attempt can be made. While the timer runs, st.waiting
   // records the retry, so a checkpoint saves it (R-checkpoint: pending work is state).
+  // The retry that waits in each lifetime: its timer, and the listener that clears it at close.
+  const waits = new WeakMap();
+  const drop = (signal) => {
+    const wait = waits.get(signal);
+    if (!wait) return;
+    waits.delete(signal);
+    timers.clear(wait.timer);
+    signal.removeEventListener("abort", wait.close);
+  };
   const schedule = (ctx, st, delay, end) => {
     const { signal } = ctx;
     const { attempt } = st;
+    // Another attempt replaces the retry that waited, so its timer goes now. Until 2026-12-07 it
+    // stayed until it fired, into the check below, or the lifetime closed (graphrefly:B159).
+    drop(signal);
     const replace = () => {
       if (signal.aborted || st.attempt !== attempt) return;
+      drop(signal); // the timer that fired: its listener goes with it
       st.waiting = false;
       // An upstream may have ended while a retry waited; the ended inner no longer hears it, so
       // the check is made again here. Then no attempt is made and the owner ends with the inner.
@@ -146,7 +159,9 @@ export function owner({ deps, rounds, retry }, { g, id }) {
       // The timer goes with the lifetime: a pending retry is dropped at close, and its timer
       // cleared then rather than left to fire into nothing (2026-11-10).
       const timer = timers.set(replace, delay);
-      signal.addEventListener("abort", () => timers.clear(timer), { once: true });
+      const close = () => timers.clear(timer);
+      signal.addEventListener("abort", close, { once: true });
+      waits.set(signal, { timer, close });
     } else replace();
   };
   const fn = (ctx) => {

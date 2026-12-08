@@ -247,6 +247,29 @@ test("C-1b: a frame with a message that carries more than its type allows is ref
   assert.equal(got.x.flat().some((m) => m[0] === "ERROR" || m[0] === "COMPLETE"), false);
 });
 
+// The four-repository review of 2026-12-07 (its finding 1): graphrefly-ts and graphrefly-py released
+// the well-formed edge of such a frame and ended the other with the kernel's ERROR. Whole means
+// whole: the other edges of the frame included, and its number taken.
+test("C-1b: a frame in which one edge's message carries more than its type allows releases nothing of its other edges", () => {
+  for (const bad of [[["ERROR", enc("e"), "more"]], [["DATA", enc("a"), 2]], [["COMPLETE", "why"]], [["INVALIDATE", 1]]]) {
+    const { s, ch, got, fFn } = oneHop();
+    ch.flush();
+    s.set("x", enc("x1"));
+    const sid = ch.queue[0].session;
+    ch.flush();
+    const sent = () => [...got.x, ...got.y].flat().filter((m) => m[0] !== "START" && m[0] !== "PENDING" && m[0] !== "RESOLVED").length;
+    const before = sent();
+    const frame = (cause, edges) => ({ group: "g", session: sid, cause, edges });
+    const good = { edge: "y", arrays: [[["DATA", enc("y3")]]] };
+    ch.hand(frame(3, [{ edge: "x", arrays: [bad] }, good]));
+    ch.hand(frame(3, [good])); // the number was taken: the same number again is stale
+    assert.deepEqual([sent(), fFn.runs.at(-1)], [before, ["x1", "y0"]], "neither inbound node sent a value or a terminal: both settled unchanged");
+    assert.deepEqual(got.issues.map((i) => [i.kind, i.cause ?? i.from]), [["refused", 3], ["stale", 3]]);
+    ch.hand(frame(4, [{ edge: "x", arrays: [[["DATA", enc("x4")]]] }, { edge: "y", arrays: [[["DATA", enc("y4")]]] }]));
+    assert.deepEqual(fFn.runs.at(-1), ["x4", "y4"], "both edges are open and take the next frame");
+  }
+});
+
 test("C-1b: a late subscriber to an inbound edge gets what the edge last brought", () => {
   const { s, r, ch, grp } = oneHop();
   ch.flush();
