@@ -1,0 +1,50 @@
+name: CI
+
+# What a push to main is held to beyond the checks of pages.yml (graphrefly:B156): the reference's
+# tests, the work check, and the gate of authority/immutable.mjs against what main held before.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          # The whole history: the gate reads what main held from it.
+          fetch-depth: 0
+
+      # The Node the reference is run on locally.
+      - name: Set up Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      # On main the checkout is main itself, so the gate is given the commit main was at before
+      # the push. A pull request is compared with origin/main, as a branch is locally.
+      - name: Hold what is immutable against main before the push
+        if: github.event_name == 'push'
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/baseline" "$BEFORE"
+          npm run authority:check -- --baseline "$RUNNER_TEMP/baseline"
+
+      - name: Hold what is immutable against origin/main
+        if: github.event_name != 'push'
+        run: npm run authority:check
+
+      - name: Check the work ledgers
+        run: npm run work:check
+
+      - name: Run the reference's tests
+        run: npm run test:reference
