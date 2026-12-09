@@ -1,4 +1,5 @@
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { createGraph, format } from "../kernel/kernel.mjs";
 import { capture, restore } from "./checkpoint.mjs";
@@ -1907,7 +1908,9 @@ const restoredOver = (cp, reg, id, deps) => {
 // The nodes a built-in recipe builds; an inner of the host's own recipe, as retry/inner here, is the
 // host's to check.
 const builtIn = (n) => n.recipe && (n.recipe.ref.includes(".") || n.recipe.ref === "history");
-const refusal = (id) => (error) => error.message.startsWith(`not restorable: ${id}: `);
+// Every such refusal gives one reason, the same in every package (graphrefly:D836).
+const { unbuiltDependencies } = JSON.parse(readFileSync(new URL("../../spec/fixtures/d797-rereview.v1.json", import.meta.url))).checkpointReasons;
+const refusal = (id) => (error) => error.message === `not restorable: ${id}: ${unbuiltDependencies}`;
 
 test("C-61: every built-in recipe of the reference restores from an unedited checkpoint", () => {
   const { cp, reg } = everyRecipe();

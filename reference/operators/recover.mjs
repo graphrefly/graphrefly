@@ -267,8 +267,11 @@ export function repeat(g, id, inner, rounds, { retry: policy } = {}) {
 // not give it (R-checkpoint@4, graphrefly:D836): catchError depends on its source, an owner on its
 // inner's dependencies, its inner and its restart state, each as its recipe names them.
 const restoredFrom = (at, deps) => {
-  if (at.deps.length !== deps.length || at.deps.some((d, i) => d !== deps[i])) throw new RangeError(`its dependencies are ${JSON.stringify(deps)}`);
+  if (at.deps.length !== deps.length || at.deps.some((d, i) => d !== deps[i])) throw new RangeError(UNBUILT_DEPENDENCIES);
 };
+// The one reason of every such refusal, the same in every package (graphrefly:D836,
+// spec/fixtures/d797-rereview.v1.json, checkpointReasons.unbuiltDependencies).
+const UNBUILT_DEPENDENCIES = "its dependencies are not those building it would give";
 
 export const recoverRecipes = Object.freeze({
   "recover.catchError": ({ handler, ...config }, at) => (restoredFrom(at, [config.sourceId]), catchErrorOf(config, at, at.make(handler.ref, handler.config).fn)),

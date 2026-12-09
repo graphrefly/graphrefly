@@ -247,16 +247,15 @@ export const delay = builder("delay");
 export const bufferTime = builder("bufferTime");
 export const timeout = builder("timeout");
 
-// The registry of a restore. A recipe's policies travel in the checkpoint with the node
-// (R-checkpoint), so a factory gives the function and its setup, on the timers of the graph the
-// restore builds.
 // A restore gives a recipe the node's saved dependencies, and refuses those building the node would
-// not give it (R-checkpoint@4, graphrefly:D836): here a number it does not take or one given twice.
-const restoredOver = (name, deps, n) => {
-  if (deps.length !== n) throw new RangeError(`${name}: it takes ${n} input${n === 1 ? "" : "s"}, got ${deps.length}`);
-  if (new Set(deps).size !== n) throw new RangeError(`${name}: its inputs are distinct nodes`);
+// not give it (R-checkpoint@4, graphrefly:D836), with one reason, the same in every package
+// (spec/fixtures/d797-rereview.v1.json, checkpointReasons.unbuiltDependencies); a builder's own
+// words are its own.
+const UNBUILT_DEPENDENCIES = "its dependencies are not those building it would give";
+const restoredOver = (deps, n) => {
+  if (deps.length !== n || new Set(deps).size !== n) throw new RangeError(UNBUILT_DEPENDENCIES);
 };
 
 export const timeRecipes = Object.freeze(Object.fromEntries(
-  Object.entries(FACTORIES).map(([name, factory]) => [`operators.${name}`, (config, { g, deps }) => (restoredOver(name, deps, 1), factory(config ?? {}, g.timers))]),
+  Object.entries(FACTORIES).map(([name, factory]) => [`operators.${name}`, (config, { g, deps }) => (restoredOver(deps, 1), factory(config ?? {}, g.timers))]),
 ));

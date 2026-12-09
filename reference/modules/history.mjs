@@ -41,10 +41,11 @@ export function history(g, id, sourceId, n) {
 }
 
 // A restore gives the node's saved dependencies and refuses those building it would not give it
-// (R-checkpoint@4, graphrefly:D836): one source.
+// (R-checkpoint@4, graphrefly:D836): one source. Its reason is the one every package gives
+// (spec/fixtures/d797-rereview.v1.json, checkpointReasons.unbuiltDependencies).
 export const historyRecipes = Object.freeze({
   history: (config, { deps }) => {
-    if (deps.length !== 1) throw new RangeError(`history: it takes 1 source, got ${deps.length}`);
+    if (deps.length !== 1) throw new RangeError("its dependencies are not those building it would give");
     return historyRecipe(config);
   },
 });

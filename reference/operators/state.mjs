@@ -41,10 +41,10 @@ export function derived(g, id, depIds, f, { recipe } = {}) {
 
 export const stateRecipes = Object.freeze({
   // A restore gives the node's saved dependencies and refuses those building it would not give it
-  // (R-checkpoint@4, graphrefly:D836), in the builder's words.
+  // (R-checkpoint@4, graphrefly:D836), with the one reason every package gives
+  // (spec/fixtures/d797-rereview.v1.json, checkpointReasons.unbuiltDependencies).
   "operators.derived": (config, at) => {
-    if (!at.deps.length) throw new RangeError("derived: at least one dependency");
-    if (new Set(at.deps).size !== at.deps.length) throw new RangeError("derived: its dependencies are distinct nodes");
+    if (!at.deps.length || new Set(at.deps).size !== at.deps.length) throw new RangeError("its dependencies are not those building it would give");
     return derivedFn(callbackOf(at, config?.f));
   },
 });

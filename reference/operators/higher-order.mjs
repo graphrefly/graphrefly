@@ -172,8 +172,11 @@ export function exhaustMap(g, id, sourceId, project, { recipe } = {}) {
 // not give it (R-checkpoint@4, graphrefly:D836): the operator depends on the source its recipe
 // names, and on nothing else until it runs.
 const sourceOnly = ({ sourceId }, at) => {
-  if (at.deps.length !== 1 || at.deps[0] !== sourceId) throw new RangeError(`its dependency is its source ${sourceId}`);
+  if (at.deps.length !== 1 || at.deps[0] !== sourceId) throw new RangeError(UNBUILT_DEPENDENCIES);
 };
+// The one reason of every such refusal, the same in every package (graphrefly:D836,
+// spec/fixtures/d797-rereview.v1.json, checkpointReasons.unbuiltDependencies).
+const UNBUILT_DEPENDENCIES = "its dependencies are not those building it would give";
 
 export const higherOrderRecipes = Object.freeze({
   "higher.map": ({ project, ...config }, at) => (sourceOnly(config, at), operator(config, at, at.make(project.ref, project.config).fn)),

@@ -114,8 +114,16 @@ const order = (name, ids) => {
   if (!Array.isArray(ids) || !ids.length || ids.some((id) => typeof id !== "string" || !id)) throw new RangeError(`${name}: a list of at least one node id`);
   if (new Set(ids).size !== ids.length) throw new RangeError(`${name}: its inputs are distinct nodes`);
 };
-const atLeastTwo = (ids) => {
-  if (ids.length < 2) throw new RangeError("withLatestFrom: a primary and at least one secondary");
+// A restore gives a recipe the node's saved dependencies, and refuses those building the node would
+// not give it (R-checkpoint@4, graphrefly:D836), with one reason, the same in every package
+// (spec/fixtures/d797-rereview.v1.json, checkpointReasons.unbuiltDependencies); a builder's own
+// words are its own.
+const UNBUILT_DEPENDENCIES = "its dependencies are not those building it would give";
+const restoredOverAtLeast = (deps, min) => {
+  if (deps.length < min || new Set(deps).size !== deps.length) throw new RangeError(UNBUILT_DEPENDENCIES);
+};
+const restoredOverExactly = (deps, built) => {
+  if (deps.length !== built.length || deps.some((d, i) => d !== built[i])) throw new RangeError(UNBUILT_DEPENDENCIES);
 };
 const exist = (g, name, ids) => {
   const known = new Set(g.describe().map((node) => node.id));
@@ -152,16 +160,15 @@ export function race(g, id, inputIds) {
 }
 
 export const combineRecipes = Object.freeze({
-  // A restore gives each the node's saved dependencies and refuses those building it would not give
-  // it (R-checkpoint@4, graphrefly:D836): the inputs order() refuses, a withLatestFrom without a
-  // secondary, and a concat that does not depend on the first of its sources.
-  "operators.merge": (config, at) => (order("merge", at.deps), mergeFn),
-  "operators.withLatestFrom": (config, at) => (order("withLatestFrom", at.deps), atLeastTwo(at.deps), withLatestFromFn),
-  "operators.zip": (config, at) => (order("zip", at.deps), zipFn),
+  // Each refuses what building it would not give: inputs not distinct, fewer than one (two for a
+  // withLatestFrom), and a concat that does not depend on the first of its sources alone.
+  "operators.merge": (config, at) => (restoredOverAtLeast(at.deps, 1), mergeFn),
+  "operators.withLatestFrom": (config, at) => (restoredOverAtLeast(at.deps, 2), withLatestFromFn),
+  "operators.zip": (config, at) => (restoredOverAtLeast(at.deps, 1), zipFn),
   "operators.concat": (config, at) => {
     const fn = concatFn(config ?? {});
-    if (at.deps.length !== 1 || at.deps[0] !== config.sources[0]) throw new RangeError("concat: it depends on the first of its sources");
+    restoredOverExactly(at.deps, [config.sources[0]]);
     return fn;
   },
-  "operators.race": (config, at) => (order("race", at.deps), raceFn),
+  "operators.race": (config, at) => (restoredOverAtLeast(at.deps, 1), raceFn),
 });
