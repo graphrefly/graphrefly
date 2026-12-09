@@ -40,9 +40,9 @@ test("an ms that is not a positive integer is refused when the operator is built
       g.state("s", 1);
       assert.throws(() => build(g, "x", "s", ms), /ms is a positive integer/, `${name}(${ms})`);
       assert.deepEqual(g.describe().map((node) => node.id), ["s"], `${name}(${ms}): no node is left behind`);
-      assert.throws(() => timeRecipes[`operators.${name}`]({ ms }, { g }), /ms is a positive integer/, `${name} recipe ${ms}`);
+      assert.throws(() => timeRecipes[`operators.${name}`]({ ms }, { g, deps: ["s"] }), /ms is a positive integer/, `${name} recipe ${ms}`);
     }
-    assert.throws(() => timeRecipes[`operators.${name}`](null, { g: createGraph() }), /ms is a positive integer/, `${name}: a recipe without a configuration`);
+    assert.throws(() => timeRecipes[`operators.${name}`](null, { g: createGraph(), deps: ["s"] }), /ms is a positive integer/, `${name}: a recipe without a configuration`);
   }
 });
 

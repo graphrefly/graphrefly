@@ -35,8 +35,8 @@ test("an empty or malformed list of inputs is refused when the operator is built
     }
   }
   assert.throws(() => derived(graph(), "x", [], pair, { recipe }), RangeError);
-  for (const bad of [null, {}, { sources: [] }, { sources: "a" }]) assert.throws(() => combineRecipes["operators.concat"](bad), RangeError, JSON.stringify(bad));
-  assert.equal(typeof combineRecipes["operators.concat"]({ sources: ["a"] }), "function");
+  for (const bad of [null, {}, { sources: [] }, { sources: "a" }]) assert.throws(() => combineRecipes["operators.concat"](bad, { deps: ["a"] }), RangeError, JSON.stringify(bad));
+  assert.equal(typeof combineRecipes["operators.concat"]({ sources: ["a"] }, { deps: ["a"] }), "function");
 });
 
 test("derived without a recipe for its function is local-only; a recipe no restore could use, or a factory that gives a setup, is refused", () => {
@@ -45,8 +45,8 @@ test("derived without a recipe for its function is local-only; a recipe no resto
   g.subscribe("k", "d");
   assert.throws(() => capture(g), /d/, "capture names the node it cannot save");
   for (const bad of [{}, { ref: "" }, null, "app.pair"]) assert.throws(() => derived(graph(), "x", ["a"], pair, { recipe: bad }), /a callback's recipe is \{ ref, config \} with a non-empty ref/);
-  assert.throws(() => stateRecipes["operators.derived"]({ f: recipe }, { make: () => ({ fn: pair, setup: () => {} }) }), /gives a function alone/);
-  assert.throws(() => stateRecipes["operators.derived"](null, { make: () => ({ fn: pair }) }), /a callback's recipe is/);
+  assert.throws(() => stateRecipes["operators.derived"]({ f: recipe }, { deps: ["a"], make: () => ({ fn: pair, setup: () => {} }) }), /gives a function alone/);
+  assert.throws(() => stateRecipes["operators.derived"](null, { deps: ["a"], make: () => ({ fn: pair }) }), /a callback's recipe is/);
 });
 
 test("an input given twice is refused when the operator is built, and a concat source that does not exist is too", () => {

@@ -67,8 +67,15 @@ export function tap(g, id, sourceId, f, { recipe } = {}) {
   return g.node(id, [sourceId], tapFn(callable(`tap ${id}`, f)), withRecipe("operators.tap", "f", recipe));
 }
 
+// A restore gives a recipe the node's saved dependencies, and refuses those building the node would
+// not give it (R-checkpoint@4, graphrefly:D836): here a number it does not take or one given twice.
+const restoredOver = (name, deps, n) => {
+  if (deps.length !== n) throw new RangeError(`${name}: it takes ${n} input${n === 1 ? "" : "s"}, got ${deps.length}`);
+  if (new Set(deps).size !== n) throw new RangeError(`${name}: its inputs are distinct nodes`);
+};
+
 export const transformRecipes = Object.freeze({
-  "operators.map": (config, at) => mapFn(callbackOf(at, config?.f)),
-  "operators.filter": (config, at) => filterFn(callbackOf(at, config?.p)),
-  "operators.tap": (config, at) => tapFn(callbackOf(at, config?.f)),
+  "operators.map": (config, at) => (restoredOver("map", at.deps, 1), mapFn(callbackOf(at, config?.f))),
+  "operators.filter": (config, at) => (restoredOver("filter", at.deps, 1), filterFn(callbackOf(at, config?.p))),
+  "operators.tap": (config, at) => (restoredOver("tap", at.deps, 1), tapFn(callbackOf(at, config?.f))),
 });

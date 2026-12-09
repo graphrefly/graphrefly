@@ -22,10 +22,10 @@ test("bufferCount refuses an n that is not a positive integer, when built and wh
     const g = createGraph();
     g.state("s");
     assert.throws(() => bufferCount(g, "c", "s", n), RangeError, `built with ${String(n)}`);
-    assert.throws(() => notifierRecipes["operators.bufferCount"]({ n }), RangeError, `recipe with ${String(n)}`);
+    assert.throws(() => notifierRecipes["operators.bufferCount"]({ n }, { deps: ["s"] }), RangeError, `recipe with ${String(n)}`);
   }
-  assert.throws(() => notifierRecipes["operators.bufferCount"](null), RangeError);
-  assert.throws(() => notifierRecipes["operators.bufferCount"]({}), RangeError);
+  assert.throws(() => notifierRecipes["operators.bufferCount"](null, { deps: ["s"] }), RangeError);
+  assert.throws(() => notifierRecipes["operators.bufferCount"]({}, { deps: ["s"] }), RangeError);
 });
 
 test("a checkpoint whose bufferCount recipe holds a bad n is refused at restore; no graph comes back to loop", () => {

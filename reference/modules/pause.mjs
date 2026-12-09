@@ -86,5 +86,12 @@ export function pausable(g, id, inputId, { control = controlPair(g, id) } = {}) 
 // After a restore: the pausable's handle over the nodes that came back.
 export const pausableOf = (g, id, { control = pauseControl(g, id) } = {}) => ({ id, ...control });
 
-export const pauseRecipes = Object.freeze({ "pause.pausable": () => pausableFn });
+// A restore gives the node's saved dependencies and refuses those building it would not give it
+// (R-checkpoint@4, graphrefly:D836): an input and a lock state, distinct.
+export const pauseRecipes = Object.freeze({
+  "pause.pausable": (config, { deps }) => {
+    if (deps.length !== 2 || deps[0] === deps[1]) throw new RangeError("pausable: an input and a lock state, distinct");
+    return pausableFn;
+  },
+});
 

@@ -247,9 +247,11 @@ export function restore(checkpoint, registry, graphOptions) {
     if (typeof registry[ref] !== "function") throw notRestorable(id, `missing recipe ${ref}`);
     return registry[ref];
   };
-  const make = (ref, config, id) => {
+  // A factory is also given the node's saved dependencies, to refuse those building it would not
+  // give it (R-checkpoint@4).
+  const make = (ref, config, id, deps) => {
     try {
-      const built = lookup(ref, id)(config ?? null, { g, id, make: (ref, config) => make(ref, config, id) });
+      const built = lookup(ref, id)(config ?? null, { g, id, deps: [...deps], make: (ref, config) => make(ref, config, id, deps) });
       if (typeof built === "function") return { fn: built };
       if (!built || typeof built.fn !== "function" || (built.setup != null && typeof built.setup !== "function")) {
         throw new TypeError("recipe must return a function or an object with a function and optional setup");
@@ -270,7 +272,7 @@ export function restore(checkpoint, registry, graphOptions) {
       if (saved.ended) g[saved.ended[0] === "COMPLETE" ? "complete" : "error"](n.id, saved.ended[1]);
       continue;
     }
-    const { fn, setup } = make(n.recipe.ref, n.recipe.config, n.id);
+    const { fn, setup } = make(n.recipe.ref, n.recipe.config, n.id, n.deps);
     const seed = saved && {
       values: saved.values, ended: saved.ended, state: saved.state, ...(saved.deps && { deps: saved.deps }),
       // An ended node never runs again, so it gets no note to compare with.

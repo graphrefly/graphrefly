@@ -118,6 +118,13 @@ export function latestAsync(g, id, sourceId, f, { recipe } = {}) {
   });
 }
 
+// A restore gives a recipe the node's saved dependencies, and refuses those building the node would
+// not give it (R-checkpoint@4, graphrefly:D836): here a number it does not take or one given twice.
+const restoredOver = (name, deps, n) => {
+  if (deps.length !== n) throw new RangeError(`${name}: it takes ${n} input${n === 1 ? "" : "s"}, got ${deps.length}`);
+  if (new Set(deps).size !== n) throw new RangeError(`${name}: its inputs are distinct nodes`);
+};
+
 export const asyncRecipes = Object.freeze({
-  "operators.latestAsync": ({ f }, at) => latestAsyncOf(at.make(f.ref, f.config).fn),
+  "operators.latestAsync": ({ f }, at) => (restoredOver("latestAsync", at.deps, 1), latestAsyncOf(at.make(f.ref, f.config).fn)),
 });

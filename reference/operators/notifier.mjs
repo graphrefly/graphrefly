@@ -148,9 +148,16 @@ export function bufferCount(g, id, sourceId, n) {
 
 // A recipe's policies travel in the checkpoint with the node (R-checkpoint), so a factory gives
 // the function alone.
+// A restore gives a recipe the node's saved dependencies, and refuses those building the node would
+// not give it (R-checkpoint@4, graphrefly:D836): here a number it does not take or one given twice.
+const restoredOver = (name, deps, n) => {
+  if (deps.length !== n) throw new RangeError(`${name}: it takes ${n} input${n === 1 ? "" : "s"}, got ${deps.length}`);
+  if (new Set(deps).size !== n) throw new RangeError(`${name}: its inputs are distinct nodes`);
+};
+
 export const notifierRecipes = Object.freeze({
-  "operators.sample": () => sampleFn,
-  "operators.takeUntil": () => takeUntilFn,
-  "operators.buffer": () => bufferFn,
-  "operators.bufferCount": (config) => bufferCountFn(config ?? {}),
+  "operators.sample": (config, at) => (restoredOver("sample", at.deps, 2), sampleFn),
+  "operators.takeUntil": (config, at) => (restoredOver("takeUntil", at.deps, 2), takeUntilFn),
+  "operators.buffer": (config, at) => (restoredOver("buffer", at.deps, 2), bufferFn),
+  "operators.bufferCount": (config, at) => (restoredOver("bufferCount", at.deps, 1), bufferCountFn(config ?? {})),
 });

@@ -24,7 +24,7 @@ const MUTANTS = [
     [[NODE("map", "f"), POLICY("map", "f", `terminal: { error: "manual" }`)],
       [MAP, `for (const w of ctx.deps[0].waves) if (w.length) ctx.down(w.map((v) => ["DATA", f(v)]));\n  if (ctx.deps[0].terminal?.[0] === "ERROR") ctx.down([ctx.deps[0].terminal]);`]]],
   ["map's recipe builds another function", "R-checkpoint: a restored node is built from its recipe",
-    `"operators.map": (config, at) => mapFn(callbackOf(at, config?.f)),`, `"operators.map": () => mapFn((v) => v),`],
+    `mapFn(callbackOf(at, config?.f))),`, `mapFn((v) => v)),`],
   // filter
   ["filter sends every value", "O-filter use: sends the DATA for which p holds", KEPT, `    const kept = w;\n    if (kept.length) ctx.down(kept.map((v) => ["DATA", v]));`],
   ["filter sends the values for which p does not hold", "O-filter use: sends the DATA for which p holds", KEPT, `    const kept = w.filter((v) => !p(v));\n    if (kept.length) ctx.down(kept.map((v) => ["DATA", v]));`],
@@ -37,7 +37,7 @@ const MUTANTS = [
     KEPT, `    const kept = w.filter((v) => { try { return p(v); } catch { return false; } });\n    if (kept.length) ctx.down(kept.map((v) => ["DATA", v]));`],
   ["filter keeps its output at a source INVALIDATE", "O-common: an input's effective INVALIDATE retracts the retained output", NODE("filter", "p"), POLICY("filter", "p", `invalidate: "manual"`)],
   ["filter's recipe builds another predicate", "R-checkpoint: a restored node is built from its recipe",
-    `"operators.filter": (config, at) => filterFn(callbackOf(at, config?.p)),`, `"operators.filter": () => filterFn(() => true),`],
+    `filterFn(callbackOf(at, config?.p))),`, `filterFn(() => true)),`],
   // tap
   ["tap does not call f", "O-tap use: calls f(v) for every DATA", TAP, `    ctx.down(w.map((v) => ["DATA", v]));`],
   ["tap calls f once for an array", "O-tap use: for every DATA", TAP, `    f(w[0]);\n    ctx.down(w.map((v) => ["DATA", v]));`],
@@ -53,7 +53,7 @@ const MUTANTS = [
     [[NODE("tap", "f"), POLICY("tap", "f", `terminal: { complete: "manual" }`)],
       [`  for (const w of ctx.deps[0].waves) {\n    if (!w.length) continue;`, `  if (ctx.deps[0].terminal) { f("ended"); ctx.down([ctx.deps[0].terminal]); }\n  for (const w of ctx.deps[0].waves) {\n    if (!w.length) continue;`]]],
   ["tap's recipe builds another callback", "R-checkpoint: a restored node is built from its recipe",
-    `"operators.tap": (config, at) => tapFn(callbackOf(at, config?.f)),`, `"operators.tap": () => tapFn(() => {}),`],
+    `tapFn(callbackOf(at, config?.f))),`, `tapFn(() => {})),`],
   // found by the second review: inputs no trace had carried
   ["map drops a falsy result", "O-map use: sends f(v) for every DATA v",
     MAP, `for (const w of ctx.deps[0].waves) if (w.length) ctx.down(w.map((v) => ["DATA", f(v)]).filter((m) => m[1]));`],

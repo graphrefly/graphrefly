@@ -40,5 +40,11 @@ export function derived(g, id, depIds, f, { recipe } = {}) {
 }
 
 export const stateRecipes = Object.freeze({
-  "operators.derived": (config, at) => derivedFn(callbackOf(at, config?.f)),
+  // A restore gives the node's saved dependencies and refuses those building it would not give it
+  // (R-checkpoint@4, graphrefly:D836), in the builder's words.
+  "operators.derived": (config, at) => {
+    if (!at.deps.length) throw new RangeError("derived: at least one dependency");
+    if (new Set(at.deps).size !== at.deps.length) throw new RangeError("derived: its dependencies are distinct nodes");
+    return derivedFn(callbackOf(at, config?.f));
+  },
 });

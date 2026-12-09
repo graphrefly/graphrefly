@@ -74,12 +74,20 @@ export function pairwise(g, id, sourceId) {
   return g.node(id, [sourceId], pairwiseFn, { recipe: { ref: "operators.pairwise", config: null } });
 }
 
+// A restore gives a recipe the node's saved dependencies, and refuses those building the node would
+// not give it (R-checkpoint@4, graphrefly:D836): here a number it does not take or one given twice.
+const restoredOver = (name, deps, n) => {
+  if (deps.length !== n) throw new RangeError(`${name}: it takes ${n} input${n === 1 ? "" : "s"}, got ${deps.length}`);
+  if (new Set(deps).size !== n) throw new RangeError(`${name}: its inputs are distinct nodes`);
+};
+
 export const compareRecipes = Object.freeze({
   // A saved configuration says which it was: equal is null, or a callback's recipe. One that says
   // neither, as a checkpoint edited by hand, is refused, not read as no equality.
   "operators.distinctUntilChanged": (config, at) => {
+    restoredOver("distinctUntilChanged", at.deps, 1);
     if (!config || !Object.hasOwn(config, "equal")) throw new TypeError("distinctUntilChanged: its recipe says neither an equality nor that there is none");
     return distinctFn(config.equal === null ? Object.is : callbackOf(at, config.equal));
   },
-  "operators.pairwise": () => pairwiseFn,
+  "operators.pairwise": (config, at) => (restoredOver("pairwise", at.deps, 1), pairwiseFn),
 });

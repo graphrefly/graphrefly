@@ -143,7 +143,7 @@ const MUTANTS = [
   ["bufferCount keeps its payloads outside private state", "O-common: progress is private state, which a checkpoint saves",
     `ctx.state.set({ items: completed(source) ? [] : tail });`, `ctx.state.set({ items: [] });`],
   ["bufferCount's recipe ignores n", "O-bufferCount use: sends each n of them",
-    `"operators.bufferCount": (config) => bufferCountFn(config ?? {}),`, `"operators.bufferCount": () => bufferCountFn({ n: 2 }),`],
+    `(restoredOver("bufferCount", at.deps, 1), bufferCountFn(config ?? {})),`, `(restoredOver("bufferCount", at.deps, 1), bufferCountFn({ n: 2 })),`],
   ["bufferCount has the manual INVALIDATE policy and does not retract", "O-bufferCount invalidation: retracts the output",
     `{ terminal: { complete: "manual" }, recipe: { ref: "operators.bufferCount"`, `{ terminal: { complete: "manual" }, invalidate: "manual", recipe: { ref: "operators.bufferCount"`],
   ["bufferCount waits for nothing and never completes", "O-bufferCount completion: the source's normal COMPLETE",

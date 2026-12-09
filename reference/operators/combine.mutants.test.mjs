@@ -112,7 +112,7 @@ const MUTANTS = [
     [[`const concatFn = (config) => {`, `let sharedIndex = 0;\nconst concatFn = (config) => {`], [C_INDEX, `    let index = ctx.state.get() ? sharedIndex : 0;`], [`    ctx.state.set({ index });`, `    ctx.state.set({ index });\n    sharedIndex = index;`]]],
   ["concat keeps its output at the current source's INVALIDATE", "O-concat invalidation: the current source's INVALIDATE retracts the output", C_NODE, `{ terminal: { complete: "manual" }, invalidate: "manual", ...recipe("concat", { sources }) }`],
   ["concat ignores the current source's ERROR", "O-concat completion: the current source's ERROR ends concat", C_NODE, `{ terminal: { complete: "manual", error: "manual" }, ...recipe("concat", { sources }) }`],
-  ["a restored concat knows only its first two sources", "R-checkpoint: a restored node is built from its recipe", `"operators.concat": (config) => concatFn(config ?? {}),`, `"operators.concat": (config) => concatFn({ sources: [config.sources[0], config.sources[1]] }),`],
+  ["a restored concat knows only its first two sources", "R-checkpoint: a restored node is built from its recipe", `    const fn = concatFn(config ?? {});`, `    const fn = concatFn({ sources: [config.sources[0], config.sources[1]] });`],
   // race
   ["race selects the last eligible input of a wave", "O-race same-wave: the first in declared order is selected", FIRST, FIRST.replace(`ctx.deps.find(`, `ctx.deps.findLast(`)],
   ["race selects by the order of its inputs' names", "O-race same-wave: the first in declared order is selected", FIRST, `    const first = [...ctx.deps].sort((x, y) => (x.id < y.id ? -1 : 1)).find((d) => occurrences(d).length || d.terminal);`],

@@ -12,7 +12,7 @@ import { first, last, selectRecipes, skip, take, takeWhile } from "./select.mjs"
 
 const even = (v) => v % 2 === 0;
 const recipe = { ref: "app.callback", config: null };
-const at = { make: () => ({ fn: even }) };
+const at = { deps: ["s"], make: () => ({ fn: even }) };
 const graph = (options) => { const g = createGraph(options); g.state("s"); return g; };
 
 test("take and skip refuse an n that is not a nonnegative integer, when built and when their recipe is; 0 is allowed", () => {
@@ -21,10 +21,10 @@ test("take and skip refuse an n that is not a nonnegative integer, when built an
       const g = graph();
       assert.throws(() => build(g, "x", "s", n), RangeError, `built with ${String(n)}`);
       assert.deepEqual(g.describe().map((node) => node.id), ["s"], "nothing was built");
-      assert.throws(() => selectRecipes[ref]({ n }), RangeError, `recipe with ${String(n)}`);
+      assert.throws(() => selectRecipes[ref]({ n }, at), RangeError, `recipe with ${String(n)}`);
     }
-    assert.throws(() => selectRecipes[ref](null), RangeError);
-    assert.equal(typeof selectRecipes[ref]({ n: 0 }), "function");
+    assert.throws(() => selectRecipes[ref](null, at), RangeError);
+    assert.equal(typeof selectRecipes[ref]({ n: 0 }, at), "function");
     build(graph(), "x", "s", 0);
   }
 });
@@ -69,7 +69,7 @@ test("a callback's recipe that no restore could use, or one given without its ca
   assert.throws(() => first(graph(), "x", "s", { recipe }), /a recipe is for a predicate, and none was given/);
   assert.throws(() => last(graph(), "x", "s", { recipe }), /a recipe is for a predicate, and none was given/);
   assert.throws(() => distinctUntilChanged(graph(), "x", "s", { recipe }), /a recipe is for an equality, and none was given/);
-  const withSetup = { make: () => ({ fn: even, setup: () => {} }) };
+  const withSetup = { deps: ["s"], make: () => ({ fn: even, setup: () => {} }) };
   for (const [recipes, ref, config] of [[selectRecipes, "operators.takeWhile", { p: recipe }], [selectRecipes, "operators.first", { p: recipe }],
     [selectRecipes, "operators.last", { p: recipe }], [compareRecipes, "operators.distinctUntilChanged", { equal: recipe }]]) {
     assert.throws(() => recipes[ref](config, withSetup), /gives a function alone/);

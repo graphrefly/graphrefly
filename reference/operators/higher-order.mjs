@@ -168,7 +168,14 @@ export function exhaustMap(g, id, sourceId, project, { recipe } = {}) {
   return build(g, id, sourceId, project, "exhaust", null, recipe);
 }
 
+// A restore gives a recipe the node's saved dependencies, and refuses those building the node would
+// not give it (R-checkpoint@4, graphrefly:D836): the operator depends on the source its recipe
+// names, and on nothing else until it runs.
+const sourceOnly = ({ sourceId }, at) => {
+  if (at.deps.length !== 1 || at.deps[0] !== sourceId) throw new RangeError(`its dependency is its source ${sourceId}`);
+};
+
 export const higherOrderRecipes = Object.freeze({
-  "higher.map": ({ project, ...config }, at) => operator(config, at, at.make(project.ref, project.config).fn),
+  "higher.map": ({ project, ...config }, at) => (sourceOnly(config, at), operator(config, at, at.make(project.ref, project.config).fn)),
   "higher.relay": () => relay,
 });

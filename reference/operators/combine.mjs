@@ -114,6 +114,9 @@ const order = (name, ids) => {
   if (!Array.isArray(ids) || !ids.length || ids.some((id) => typeof id !== "string" || !id)) throw new RangeError(`${name}: a list of at least one node id`);
   if (new Set(ids).size !== ids.length) throw new RangeError(`${name}: its inputs are distinct nodes`);
 };
+const atLeastTwo = (ids) => {
+  if (ids.length < 2) throw new RangeError("withLatestFrom: a primary and at least one secondary");
+};
 const exist = (g, name, ids) => {
   const known = new Set(g.describe().map((node) => node.id));
   for (const id of ids) if (!known.has(id)) throw new RangeError(`${name}: ${id} does not exist`);
@@ -149,9 +152,16 @@ export function race(g, id, inputIds) {
 }
 
 export const combineRecipes = Object.freeze({
-  "operators.merge": () => mergeFn,
-  "operators.withLatestFrom": () => withLatestFromFn,
-  "operators.zip": () => zipFn,
-  "operators.concat": (config) => concatFn(config ?? {}),
-  "operators.race": () => raceFn,
+  // A restore gives each the node's saved dependencies and refuses those building it would not give
+  // it (R-checkpoint@4, graphrefly:D836): the inputs order() refuses, a withLatestFrom without a
+  // secondary, and a concat that does not depend on the first of its sources.
+  "operators.merge": (config, at) => (order("merge", at.deps), mergeFn),
+  "operators.withLatestFrom": (config, at) => (order("withLatestFrom", at.deps), atLeastTwo(at.deps), withLatestFromFn),
+  "operators.zip": (config, at) => (order("zip", at.deps), zipFn),
+  "operators.concat": (config, at) => {
+    const fn = concatFn(config ?? {});
+    if (at.deps.length !== 1 || at.deps[0] !== config.sources[0]) throw new RangeError("concat: it depends on the first of its sources");
+    return fn;
+  },
+  "operators.race": (config, at) => (order("race", at.deps), raceFn),
 });

@@ -146,10 +146,17 @@ export function last(g, id, sourceId, { p, recipe } = {}) {
   return g.node(id, [sourceId], lastFn(p ?? any), { terminal: { complete: "manual" }, ...carried });
 }
 
+// A restore gives a recipe the node's saved dependencies, and refuses those building the node would
+// not give it (R-checkpoint@4, graphrefly:D836): here a number it does not take or one given twice.
+const restoredOver = (name, deps, n) => {
+  if (deps.length !== n) throw new RangeError(`${name}: it takes ${n} input${n === 1 ? "" : "s"}, got ${deps.length}`);
+  if (new Set(deps).size !== n) throw new RangeError(`${name}: its inputs are distinct nodes`);
+};
+
 export const selectRecipes = Object.freeze({
-  "operators.take": (config) => takeFn(config ?? {}),
-  "operators.skip": (config) => skipFn(config ?? {}),
-  "operators.takeWhile": (config, at) => takeWhileFn(callbackOf(at, config?.p)),
-  "operators.first": (config, at) => firstFn(predicateOf("first", config, at)),
-  "operators.last": (config, at) => lastFn(predicateOf("last", config, at)),
+  "operators.take": (config, at) => (restoredOver("take", at.deps, 1), takeFn(config ?? {})),
+  "operators.skip": (config, at) => (restoredOver("skip", at.deps, 1), skipFn(config ?? {})),
+  "operators.takeWhile": (config, at) => (restoredOver("takeWhile", at.deps, 1), takeWhileFn(callbackOf(at, config?.p))),
+  "operators.first": (config, at) => (restoredOver("first", at.deps, 1), firstFn(predicateOf("first", config, at))),
+  "operators.last": (config, at) => (restoredOver("last", at.deps, 1), lastFn(predicateOf("last", config, at))),
 });

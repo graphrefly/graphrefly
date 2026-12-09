@@ -1847,3 +1847,98 @@ test("a restored node does not see an equal value its dependency sent again befo
   assert.deepEqual(during(subscribed, () => subscribed.set("a", 0)), ["k <- t: [PENDING, DATA(2)]"]);
   assert.deepEqual(during(subscribed, () => subscribed.set("a", 5)), ["k <- t: [PENDING, DATA(8)]"], "as the live graph");
 });
+
+// graphrefly:D836, R-checkpoint@4 (C-61): a factory is given the node's dependencies, and a restore
+// refuses a node over dependencies that building it would not give it. Every built-in recipe of
+// the reference is built here once; each node's saved dependencies are then edited, one edit per
+// restore, as a checkpoint edited by hand would have them.
+import { merge as mergeOp, withLatestFrom as withLatestFromOp, zip as zipOp, concat as concatOp, race as raceOp, combineRecipes } from "../operators/combine.mjs";
+import { map as mapOp, filter as filterOp, tap as tapOp, transformRecipes } from "../operators/transform.mjs";
+import { scan as scanOp, reduce as reduceOp, accumulateRecipes } from "../operators/accumulate.mjs";
+import { distinctUntilChanged as distinctOp, pairwise as pairwiseOp, compareRecipes } from "../operators/compare.mjs";
+import { take as takeOp, skip as skipOp, takeWhile as takeWhileOp, first as firstOp, last as lastOp, selectRecipes } from "../operators/select.mjs";
+import { derived as derivedOp, stateRecipes } from "../operators/state.mjs";
+import { valve as valveOp, pause as pauseOp, gateRecipes } from "../operators/gate.mjs";
+import { sample as sampleOp, takeUntil as takeUntilOp, buffer as bufferOp, bufferCount as bufferCountOp, notifierRecipes } from "../operators/notifier.mjs";
+import { debounce, throttle, auditTime, delay, bufferTime, timeout, timeRecipes } from "../operators/time.mjs";
+import { catchError as catchErrorOp, retry as retryOp, recoverRecipes } from "../operators/recover.mjs";
+import { latestAsync as latestAsyncOp, asyncRecipes } from "../operators/async.mjs";
+import { concatMap as concatMapOp, higherOrderRecipes as higherRecipes } from "../operators/higher-order.mjs";
+import { history as historyOp, historyRecipes } from "./history.mjs";
+
+const everyRecipe = () => {
+  const id = { ref: "id" };
+  const reg = {
+    ...combineRecipes, ...transformRecipes, ...accumulateRecipes, ...compareRecipes, ...selectRecipes, ...stateRecipes,
+    ...gateRecipes, ...notifierRecipes, ...timeRecipes, ...recoverRecipes, ...asyncRecipes, ...higherRecipes,
+    ...pauseRecipes, ...historyRecipes, ...demandRecipes, ...restartRecipes,
+    id: () => (x) => x, sum: () => (p, q) => p + q, add: () => (acc, x) => acc + x, yes: () => () => true,
+    job: () => async (x) => x, follow: () => (x) => ({ deps: ["b"], fn: relay }), page: () => (ctx) => ctx.down([["DATA", 0]]),
+    handler: () => () => ({ deps: ["b"], fn: relay }), fwd: () => (ctx) => { for (const w of ctx.deps[0].waves) if (w.length) ctx.down(w.map((v) => ["DATA", v])); },
+  };
+  const g = createGraph();
+  g.state("a", 1); g.state("b", 2); g.state("x", 9);
+  mergeOp(g, "merge", ["a", "b"]); withLatestFromOp(g, "withLatestFrom", "a", ["b"]); zipOp(g, "zip", ["a", "b"]);
+  concatOp(g, "concat", ["a", "b"]); raceOp(g, "race", ["a", "b"]);
+  mapOp(g, "map", "a", (x) => x, { recipe: id }); filterOp(g, "filter", "a", () => true, { recipe: { ref: "yes" } }); tapOp(g, "tap", "a", (x) => x, { recipe: id });
+  scanOp(g, "scan", "a", (acc, x) => acc + x, 0, { recipe: { ref: "add" } }); reduceOp(g, "reduce", "a", (acc, x) => acc + x, 0, { recipe: { ref: "add" } });
+  distinctOp(g, "distinctUntilChanged", "a"); pairwiseOp(g, "pairwise", "a");
+  takeOp(g, "take", "a", 2); skipOp(g, "skip", "a", 1); takeWhileOp(g, "takeWhile", "a", () => true, { recipe: { ref: "yes" } });
+  firstOp(g, "first", "a"); lastOp(g, "last", "a");
+  derivedOp(g, "derived", ["a", "b"], (p, q) => p + q, { recipe: { ref: "sum" } });
+  valveOp(g, "valve", "a", "b"); g.state("locks", []); pauseOp(g, "pause", "a", "locks");
+  sampleOp(g, "sample", "a", "b"); takeUntilOp(g, "takeUntil", "a", "b"); bufferOp(g, "buffer", "a", "b"); bufferCountOp(g, "bufferCount", "a", 2);
+  debounce(g, "debounce", "a", 5); throttle(g, "throttle", "a", 5); auditTime(g, "auditTime", "a", 5);
+  delay(g, "delay", "a", 5); bufferTime(g, "bufferTime", "a", 5); timeout(g, "timeout", "a", 5);
+  catchErrorOp(g, "catchError", "a", () => ({ deps: ["b"], fn: relay }), { recipe: { ref: "handler" } });
+  latestAsyncOp(g, "latestAsync", "a", async (x) => x, { recipe: { ref: "job" } });
+  concatMapOp(g, "concatMap", "a", () => ({ deps: ["b"], fn: relay }), { recipe: { ref: "follow" } });
+  retryOp(g, "retry", { deps: ["a"], fn: reg.fwd(), options: { recipe: { ref: "fwd" } } }, { count: 1 });
+  pausable(g, "pausable", "a"); historyOp(g, "history", "a", 3);
+  pullable(g, "holder", "a", reg.page(), { recipe: { ref: "page" } });
+  return { cp: roundTrip(capture(g)), reg };
+};
+
+const restoredOver = (cp, reg, id, deps) => {
+  const edited = structuredClone(cp);
+  edited.nodes.find((n) => n.id === id).deps = deps;
+  return () => restore(edited, reg);
+};
+// The nodes a built-in recipe builds; an inner of the host's own recipe, as retry/inner here, is the
+// host's to check.
+const builtIn = (n) => n.recipe && (n.recipe.ref.includes(".") || n.recipe.ref === "history");
+const refusal = (id) => (error) => error.message.startsWith(`not restorable: ${id}: `);
+
+test("C-61: every built-in recipe of the reference restores from an unedited checkpoint", () => {
+  const { cp, reg } = everyRecipe();
+  const recipes = new Set(cp.nodes.filter((n) => n.recipe).map((n) => n.recipe.ref));
+  for (const ref of Object.keys(reg).filter((r) => r.includes(".") || r === "history")) {
+    if (["higher.relay", "recover.relay"].includes(ref)) continue; // built from a definition a callback gives, not by a builder
+    assert.ok(recipes.has(ref), `${ref} is built in the graph`);
+  }
+  assert.doesNotThrow(() => restore(cp, reg));
+});
+
+test("C-61: a restore refuses a node given none of its dependencies, or one of them twice", () => {
+  const { cp, reg } = everyRecipe();
+  for (const n of cp.nodes.filter(builtIn)) {
+    assert.throws(restoredOver(cp, reg, n.id, []), refusal(n.id), `${n.id} over no dependency`);
+    assert.throws(restoredOver(cp, reg, n.id, [...n.deps, n.deps[0]]), refusal(n.id), `${n.id} over ${n.deps[0]} twice`);
+  }
+});
+
+test("C-61: a restore refuses a number of dependencies a node does not take, and those its builder never gives", () => {
+  const { cp, reg } = everyRecipe();
+  const twoOf = ["withLatestFrom", "valve", "pause", "sample", "takeUntil", "buffer", "pausable", "holder"];
+  for (const n of cp.nodes.filter((n) => builtIn(n) && n.deps.length === 1)) {
+    assert.throws(restoredOver(cp, reg, n.id, ["a", "x"]), refusal(n.id), `${n.id} over two inputs`);
+  }
+  for (const id of twoOf) assert.throws(restoredOver(cp, reg, id, ["a"]), refusal(id), `${id} over its first input alone`);
+  assert.throws(restoredOver(cp, reg, "concat", ["b"]), refusal("concat"), "concat over a source other than its first");
+  assert.throws(restoredOver(cp, reg, "concat", ["x"]), refusal("concat"), "concat over a node not among its sources");
+  assert.throws(restoredOver(cp, reg, "concatMap", ["x"]), refusal("concatMap"), "a higher-order operator over another source than its recipe's");
+  assert.throws(restoredOver(cp, reg, "holder", ["a", "b"]), refusal("holder"), "a holder over another state than its demand state");
+  assert.throws(restoredOver(cp, reg, "retry", ["x", "retry/inner", "retry/restart"]), refusal("retry"), "an owner over other dependencies than its recipe's");
+  assert.doesNotThrow(restoredOver(cp, reg, "merge", ["b", "x", "a"]), "a merge over other distinct inputs, as building can give it");
+  assert.doesNotThrow(restoredOver(cp, reg, "map", ["x"]), "a map over another single input, as building can give it");
+});

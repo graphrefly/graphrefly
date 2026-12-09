@@ -71,7 +71,15 @@ export function reduce(g, id, sourceId, f, seed, { recipe } = {}) {
   return g.node(id, [sourceId], reduceFn(f, seed), { terminal: { complete: "manual" }, ...withRecipe("operators.reduce", recipe, seed) });
 }
 
+// A restore gives a recipe the node's saved dependencies, and refuses those building the node would
+// not give it (R-checkpoint@4, graphrefly:D836): here a number it does not take or one given twice.
+const restoredOver = (name, deps, n) => {
+  if (deps.length !== n) throw new RangeError(`${name}: it takes ${n} input${n === 1 ? "" : "s"}, got ${deps.length}`);
+  if (new Set(deps).size !== n) throw new RangeError(`${name}: its inputs are distinct nodes`);
+};
+
 const fromRecipe = (name, build) => (config, at) => {
+  restoredOver(name, at.deps, 1);
   seeded(name, config?.seed);
   return build(callbackOf(at, config.f), config.seed);
 };

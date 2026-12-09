@@ -98,5 +98,10 @@ export function pullableOf(g, id) {
 }
 
 export const demandRecipes = Object.freeze({
-  "demand.holder": ({ serve }, { make }) => ({ fn: holder(make(serve.ref, serve.config).fn), setup: holderSetup }),
+  // A restore gives the node's saved dependencies and refuses those building it would not give it
+  // (R-checkpoint@4, graphrefly:D836): an input and the holder's own demand state.
+  "demand.holder": ({ serve }, { id, deps, make }) => {
+    if (deps.length !== 2 || deps[1] !== `${id}/demand` || deps[0] === deps[1]) throw new RangeError(`its dependencies are an input and its demand state ${id}/demand`);
+    return { fn: holder(make(serve.ref, serve.config).fn), setup: holderSetup };
+  },
 });

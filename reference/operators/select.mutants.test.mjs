@@ -41,7 +41,7 @@ const MUTANTS = [
       [ZERO, `  return (ctx) => { if (ctx.deps[0].invalidated) { ctx.state.set({ seen: 0 }); ctx.down([["INVALIDATE"]]); } return n === 0 ? ctx.down([["COMPLETE"]]) : counting(ctx); };`]]],
   ["take keeps its count outside private state", "O-common: progress is private state, which lasts for one activation and which a checkpoint saves",
     [[`  const counting = ending((ctx, v, out) => {`, `  let memo = 0;\n  const counting = ending((ctx, v, out) => {`], [SEEN, `    const seen = (memo += 1);`]]],
-  ["a restored take gets another n", "R-checkpoint: a restored node is built from its recipe", `"operators.take": (config) => takeFn(config ?? {}),`, `"operators.take": () => takeFn({ n: 1 }),`],
+  ["a restored take gets another n", "R-checkpoint: a restored node is built from its recipe", `"operators.take": (config, at) => (restoredOver("take", at.deps, 1), takeFn(config ?? {})),`, `"operators.take": (config, at) => (restoredOver("take", at.deps, 1), takeFn({ n: 1 })),`],
   // skip
   ["skip drops one DATA too many", "O-skip use: drops the first n DATA", SLICE, `      const kept = w.slice(Math.max(0, n + 1 - seen));`],
   ["skip drops one DATA too few", "O-skip use: drops the first n DATA", SLICE, `      const kept = w.slice(Math.max(0, n - 1 - seen));`],
@@ -55,7 +55,7 @@ const MUTANTS = [
   ["skip keeps its count across activations, outside private state", "O-common: an operator that deactivates without having ended forgets it",
     [[`  count("skip", n);\n  return (ctx) => {`, `  count("skip", n);\n  let memo = 0;\n  return (ctx) => {`], [SKIP_HEAD, `    let seen = ctx.state.get()?.seen ?? memo;\n    for (const w of ctx.deps[0].waves) {`],
       [`    ctx.state.set({ seen });\n  };\n};`, `    ctx.state.set({ seen });\n    memo = seen;\n  };\n};`]]],
-  ["a restored skip gets another n", "R-checkpoint: a restored node is built from its recipe", `"operators.skip": (config) => skipFn(config ?? {}),`, `"operators.skip": () => skipFn({ n: 0 }),`],
+  ["a restored skip gets another n", "R-checkpoint: a restored node is built from its recipe", `"operators.skip": (config, at) => (restoredOver("skip", at.deps, 1), skipFn(config ?? {})),`, `"operators.skip": (config, at) => (restoredOver("skip", at.deps, 1), skipFn({ n: 0 })),`],
   // takeWhile
   ["takeWhile sends the DATA for which its predicate fails", "O-takeWhile use: without sending that one", WHILE, `  if (!p(v)) { out.push(["DATA", v]); return true; }\n  out.push(["DATA", v]);\n  return false;`],
   ["takeWhile drops that DATA and goes on", "O-takeWhile use: completes at the first DATA for which it does not", WHILE, `  if (!p(v)) return false;\n  out.push(["DATA", v]);\n  return false;`],

@@ -40,4 +40,11 @@ export function history(g, id, sourceId, n) {
   return g.node(id, [sourceId], historyRecipe({ n }), { recipe: { ref: "history", config: { n } } });
 }
 
-export const historyRecipes = Object.freeze({ history: historyRecipe });
+// A restore gives the node's saved dependencies and refuses those building it would not give it
+// (R-checkpoint@4, graphrefly:D836): one source.
+export const historyRecipes = Object.freeze({
+  history: (config, { deps }) => {
+    if (deps.length !== 1) throw new RangeError(`history: it takes 1 source, got ${deps.length}`);
+    return historyRecipe(config);
+  },
+});

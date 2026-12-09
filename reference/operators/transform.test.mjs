@@ -14,7 +14,7 @@ import { accumulateRecipes, reduce, scan } from "./accumulate.mjs";
 const double = (v) => v * 2;
 const sum = (acc, v) => acc + v;
 const recipe = { ref: "app.callback", config: null };
-const at = { make: () => ({ fn: sum }) };
+const at = { deps: ["s"], make: () => ({ fn: sum }) };
 
 test("scan and reduce refuse to be built without a seed, and their recipes refuse a configuration without one", () => {
   const g = createGraph();
@@ -65,7 +65,7 @@ test("a callback's recipe that no restore could use is refused when the operator
       assert.deepEqual(g.describe().map((n) => n.id), ["s"], "nothing was built");
     }
   }
-  const withSetup = { make: () => ({ fn: sum, setup: () => {} }) };
+  const withSetup = { deps: ["s"], make: () => ({ fn: sum, setup: () => {} }) };
   for (const [ref, config] of [["operators.map", { f: recipe }], ["operators.filter", { p: recipe }], ["operators.tap", { f: recipe }]]) {
     assert.throws(() => transformRecipes[ref](config, withSetup), /gives a function alone/);
     assert.throws(() => transformRecipes[ref](null, at), /a callback's recipe is/);

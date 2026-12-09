@@ -263,8 +263,15 @@ export function repeat(g, id, inner, rounds, { retry: policy } = {}) {
 }
 
 // The registry of a restore.
+// A restore gives a recipe the node's saved dependencies, and refuses those building the node would
+// not give it (R-checkpoint@4, graphrefly:D836): catchError depends on its source, an owner on its
+// inner's dependencies, its inner and its restart state, each as its recipe names them.
+const restoredFrom = (at, deps) => {
+  if (at.deps.length !== deps.length || at.deps.some((d, i) => d !== deps[i])) throw new RangeError(`its dependencies are ${JSON.stringify(deps)}`);
+};
+
 export const recoverRecipes = Object.freeze({
-  "recover.catchError": ({ handler, ...config }, at) => catchErrorOf(config, at, at.make(handler.ref, handler.config).fn),
+  "recover.catchError": ({ handler, ...config }, at) => (restoredFrom(at, [config.sourceId]), catchErrorOf(config, at, at.make(handler.ref, handler.config).fn)),
   "recover.relay": () => relay,
-  "restart.owner": (config, at) => owner(config, at),
+  "restart.owner": (config, at) => (restoredFrom(at, [...(config?.deps ?? []), `${at.id}/inner`, `${at.id}/restart`]), owner(config, at)),
 });

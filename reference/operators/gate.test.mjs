@@ -62,7 +62,7 @@ test("the pause module's pausable is the pause operator's function and policies 
   const [op, mod] = ["op", "mod"].map((id) => g.definition(id));
   assert.equal(mod.fn, op.fn);
   assert.deepEqual(mod.opts, op.opts);
-  assert.equal(pauseRecipes["pause.pausable"](), gateRecipes["operators.pause"]());
+  assert.equal(pauseRecipes["pause.pausable"](null, { deps: ["s", "locks"] }), gateRecipes["operators.pause"](null, { deps: ["s", "locks"] }));
 });
 
 // Found by graphrefly-ts while it wrote its pause operator (its F18): R-pause calls the lock state's
