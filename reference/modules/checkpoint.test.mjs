@@ -2010,3 +2010,39 @@ test("C-61: a restore refuses a relay inner over no dependency, and restores one
   assert.doesNotThrow(() => restore(cp2, reg));
   assert.throws(restoredOver(cp2, reg, "c/inner", []), refusal("c/inner"), "a catchError's relay over nothing");
 });
+
+// Codex's second re-review of 2026-12-09, item 7: a built-in relay over nothing was built and then
+// refused at its restore. Building refuses it now, as a callback's result that is not a node
+// (O-common@2); a custom inner over nothing is kept, and both round trips hold.
+test("C-61: a built-in relay over no dependency is refused when it is built; a custom inner over none builds and restores", () => {
+  const g = createGraph();
+  g.state("a", 1);
+  switchMap(g, "s", "a", () => ({ deps: [], fn: relay, recipe: { ref: "higher.relay" } }), { recipe: { ref: "none" } });
+  const from = g.trace.length;
+  g.subscribe("k", "s");
+  g.unsubscribe("k", "s");
+  const sent = g.trace.slice(from).map(format);
+  assert.ok(sent.some((line) => line.startsWith("k <- s:") && line.includes("ERROR")), sent.join("\n"));
+  assert.ok(!g.describe().some((n) => n.id === "s/inner"), "no relay over nothing was built");
+  const reg = { ...hoRecipes, none: () => () => ({ deps: [], fn: relay, recipe: { ref: "higher.relay" } }) };
+  assert.doesNotThrow(() => restore(roundTrip(capture(g)), reg), "what was built restores");
+
+  const h = createGraph();
+  h.state("a", 1);
+  catchErrorOp(h, "c", "a", () => ({ deps: [], fn: relay, recipe: { ref: "recover.relay" } }), { recipe: { ref: "handler" } });
+  h.subscribe("k", "c");
+  h.error("a", "boom");
+  h.unsubscribe("k", "c");
+  assert.ok(!h.describe().some((n) => n.id === "c/inner"), "no catchError relay over nothing was built");
+  assert.doesNotThrow(() => restore(roundTrip(capture(h)), { ...recoverRecipes, handler: () => () => ({ deps: [], fn: relay }) }));
+
+  const one = (ctx) => ctx.down([["DATA", 1]]);
+  const k = createGraph();
+  k.state("a", 1);
+  switchMap(k, "s", "a", () => ({ deps: [], fn: one, recipe: { ref: "one" } }), { recipe: { ref: "custom" } });
+  k.subscribe("k", "s");
+  k.unsubscribe("k", "s");
+  assert.deepEqual(k.definition("s/inner").deps, [], "a custom inner over nothing builds");
+  const custom = { ...hoRecipes, one: () => one, custom: () => () => ({ deps: [], fn: one, recipe: { ref: "one" } }) };
+  assert.doesNotThrow(() => restore(roundTrip(capture(k)), custom), "and restores");
+});

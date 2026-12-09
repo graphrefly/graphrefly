@@ -41,9 +41,12 @@ export const relay = (ctx) => {
 };
 
 // A callback that must give a Node gives its definition { deps, fn, recipe? }. Any other result is
-// the operator's ERROR, as a throw of the callback is (O-common).
+// the operator's ERROR, as a throw of the callback is (O-common). A built-in relay over nothing is
+// not a node either: it sends its first dependency's DATA, and a restore refuses it over none.
+const builtInRelay = (def) => def.fn === relay || def.recipe?.ref === "higher.relay" || def.recipe?.ref === "recover.relay";
 const definitionOf = (result) => {
-  if (result === null || typeof result !== "object" || !Array.isArray(result.deps) || typeof result.fn !== "function") {
+  if (result === null || typeof result !== "object" || !Array.isArray(result.deps) || typeof result.fn !== "function"
+    || (result.deps.length === 0 && builtInRelay(result))) {
     throw new TypeError("the callback's result is not a node");
   }
   return result;
