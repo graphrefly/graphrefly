@@ -9,7 +9,8 @@
     "recipeConfig": "its recipe config is not JSON",
     "errorPayload": "its ERROR payload is not JSON",
     "localOnly": "local-only, built or replaced without a recipe",
-    "missingReceived": "missing received records"
+    "missingReceived": "missing received records",
+  "unbuiltDependencies": "its dependencies are not those building it would give"
   },
   "probeExpected": {
     "quietTerminal": {
