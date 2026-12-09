@@ -329,3 +329,24 @@ test("C-1b: an ERROR whose payload is bytes crosses as its edge's terminal; one 
     for (const w of ctx.deps[0].waves) if (w.length) ctx.down(w.map((v) => ["DATA", v]));
   }) });
 });
+
+// The re-review of 2026-12-09 (its finding F6): the gate kept its view in a plain object, so an edge
+// named "__proto__" was written to its prototype and lost at the next frame; a late subscriber to
+// it got START alone. An edge id is any string the application declares.
+test("C-1b: an edge named __proto__ keeps its snapshot across frames, as any other edge does", () => {
+  for (const name of ["__proto__", "x", "constructor"]) {
+    const ch = channel();
+    const r = createGraph();
+    frameSource(r, "frames", ch.open);
+    const grp = wireEdgeGroupIn(r, "in", { group: "g", frames: "frames", edges: [name, "y"] });
+    const issues = [];
+    r.subscribe("si", grp.issues, (m) => issues.push(...dataOf(m)));
+    const frame = (cause, edges) => ({ group: "g", session: "s", cause, edges });
+    ch.hand(frame(1, [{ edge: name, arrays: [[["DATA", enc(1)]]] }, { edge: "y", arrays: [[["DATA", enc(2)]]] }]));
+    ch.hand(frame(2, [{ edge: "y", arrays: [[["DATA", enc(3)]]] }]));
+    const late = [];
+    r.subscribe("late", grp.inbound[name], (m) => late.push(m));
+    assert.deepEqual(body(late[0]), [["START"], ["DATA", 1]], name);
+    assert.deepEqual(issues, [], name);
+  }
+});

@@ -275,6 +275,10 @@ const UNBUILT_DEPENDENCIES = "its dependencies are not those building it would g
 
 export const recoverRecipes = Object.freeze({
   "recover.catchError": ({ handler, ...config }, at) => (restoredFrom(at, [config.sourceId]), catchErrorOf(config, at, at.make(handler.ref, handler.config).fn)),
-  "recover.relay": () => relay,
+  "recover.relay": (config, at) => {
+    // A relay sends its first dependency's DATA, so a callback gives it one at least.
+    if (!at.deps.length) throw new RangeError(UNBUILT_DEPENDENCIES);
+    return relay;
+  },
   "restart.owner": (config, at) => (restoredFrom(at, [...(config?.deps ?? []), `${at.id}/inner`, `${at.id}/restart`]), owner(config, at)),
 });

@@ -1945,3 +1945,46 @@ test("C-61: a restore refuses a number of dependencies a node does not take, and
   assert.doesNotThrow(restoredOver(cp, reg, "merge", ["b", "x", "a"]), "a merge over other distinct inputs, as building can give it");
   assert.doesNotThrow(restoredOver(cp, reg, "map", ["x"]), "a map over another single input, as building can give it");
 });
+
+// The re-review of 2026-12-09 (its findings F1 to F3): what the C-61 edits above did not reach.
+test("C-61: a restore refuses a pausable whose second dependency is not a plain state, and keeps a lock state shared by two", () => {
+  const { cp, reg } = everyRecipe();
+  assert.throws(restoredOver(cp, reg, "pausable", ["a", "concat"]), refusal("pausable"), "its lock state is a computed node: the right count, the wrong role");
+  assert.doesNotThrow(restoredOver(cp, reg, "pausable", ["x", "pausable/locks"]), "another input over its own lock state");
+  const g = createGraph();
+  g.state("a", 1); g.state("b", 2);
+  const p = pausable(g, "p", "a");
+  pausable(g, "q", "b", { control: p });
+  const r = restore(roundTrip(capture(g)), pauseRecipes);
+  assert.deepEqual(r.definition("q").deps, ["b", "p/locks"], "two pausables over one lock state restore");
+});
+
+test("C-61: a restore refuses a state given a dependency, with the shared reason", () => {
+  const { cp, reg } = everyRecipe();
+  assert.throws(restoredOver(cp, reg, "b", ["a"]), refusal("b"));
+});
+
+test("C-61: a restore refuses a relay inner over no dependency, and restores one a callback gave", () => {
+  const g = createGraph();
+  g.state("a", "b"); g.state("b", 2); g.state("c", 3);
+  switchMap(g, "s", "a", follow(), { recipe: { ref: "follow" } });
+  g.subscribe("k", "s");
+  g.unsubscribe("k", "s");
+  const cp = roundTrip(capture(g));
+  assert.deepEqual(cp.nodes.find((n) => n.id === "s/inner").deps, ["b"]);
+  assert.doesNotThrow(restoredOver(cp, hoRecipes, "s/inner", ["c"]), "a relay over another node, as a callback can give it");
+  assert.doesNotThrow(restoredOver(cp, hoRecipes, "s/inner", ["c", "b"]), "a relay over two nodes, as a callback can give it");
+  assert.throws(restoredOver(cp, hoRecipes, "s/inner", []), refusal("s/inner"), "a relay over nothing");
+
+  const h = createGraph();
+  h.state("a", 1); h.state("b", 2);
+  catchErrorOp(h, "c", "a", () => ({ deps: ["b"], fn: relay, recipe: { ref: "recover.relay" } }), { recipe: { ref: "handler" } });
+  h.subscribe("k", "c");
+  h.error("a", "boom");
+  h.unsubscribe("k", "c"); // cold, as C-61's graphs are
+  const cp2 = roundTrip(capture(h));
+  const reg = { ...recoverRecipes, handler: () => () => ({ deps: ["b"], fn: relay }) };
+  assert.deepEqual(cp2.nodes.find((n) => n.id === "c/inner").deps, ["b"]);
+  assert.doesNotThrow(() => restore(cp2, reg));
+  assert.throws(restoredOver(cp2, reg, "c/inner", []), refusal("c/inner"), "a catchError's relay over nothing");
+});

@@ -144,8 +144,12 @@ function refuse(frame, known, view) {
 }
 class BadFrame extends Error {}
 
+// The view is keyed by edge ids, which are the application's: any string, "__proto__" included
+// (R-bridge@2). So it is written as a dictionary without a prototype and read by own key only.
+const ownEdge = (view, edge) => (Object.hasOwn(view, edge) ? view[edge] : undefined);
+
 function viewAfter(frame, known, view) {
-  const next = { ...view };
+  const next = Object.assign(Object.create(null), view);
   const seen = new Set();
   const kept = [];
   const diverged = [];
@@ -169,11 +173,11 @@ function viewAfter(frame, known, view) {
       });
       ended = isTerminal(a.at(-1));
     }
-    if (next[edge]?.terminal) {
+    if (ownEdge(next, edge)?.terminal) {
       if (!ended) diverged.push(edge);
       continue;
     }
-    let { values = null } = next[edge] ?? {};
+    let { values = null } = ownEdge(next, edge) ?? {};
     let terminal = null;
     for (const a of arrays) {
       // As the kernel applies it (R-wave, R-invalidation): what came before the last INVALIDATE is
@@ -199,7 +203,8 @@ function inboundFn(edge) {
     const gates = ctx.deps[0].waves.flat();
     if (!ctx.state.get()) {
       ctx.state.set(true);
-      const last = gates.at(-1)?.view[edge];
+      const view = gates.at(-1)?.view;
+      const last = view && ownEdge(view, edge);
       if (last && (last.values || last.terminal)) {
         ctx.down([...(last.values ?? []).map((v) => ["DATA", v]), ...(last.terminal ? [last.terminal] : [])]);
       }

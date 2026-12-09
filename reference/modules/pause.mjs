@@ -87,11 +87,13 @@ export function pausable(g, id, inputId, { control = controlPair(g, id) } = {}) 
 export const pausableOf = (g, id, { control = pauseControl(g, id) } = {}) => ({ id, ...control });
 
 // A restore gives the node's saved dependencies and refuses those building it would not give it
-// (R-checkpoint@4, graphrefly:D836): an input and a lock state, distinct. Its reason is the one
-// every package gives (spec/fixtures/d797-rereview.v1.json, checkpointReasons.unbuiltDependencies).
+// (R-checkpoint@4, graphrefly:D836): an input and a lock state, distinct, the lock state a plain
+// state (R-pause@2), which a restore builds before the pausable. Its reason is the one every
+// package gives (spec/fixtures/d797-rereview.v1.json, checkpointReasons.unbuiltDependencies).
 export const pauseRecipes = Object.freeze({
-  "pause.pausable": (config, { deps }) => {
-    if (deps.length !== 2 || deps[0] === deps[1]) throw new RangeError("its dependencies are not those building it would give");
+  "pause.pausable": (config, { g, deps }) => {
+    const lockState = deps.length === 2 && g.describe().find((n) => n.id === deps[1])?.kind === "state";
+    if (!lockState || deps[0] === deps[1]) throw new RangeError("its dependencies are not those building it would give");
     return pausableFn;
   },
 });

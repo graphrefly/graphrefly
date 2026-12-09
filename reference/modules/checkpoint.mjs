@@ -194,7 +194,10 @@ function prepareCheckpoint(checkpoint, registry) {
     if (seen.has(n.id)) fail("duplicate id");
     seen.add(n.id);
     if (!["state", "node"].includes(n.kind)) fail("invalid node kind");
-    if (!ids(n.deps) || (n.kind === "state" && n.deps.length)) fail("invalid dependencies");
+    if (!ids(n.deps)) fail("invalid dependencies");
+    // A state is built over no dependency, so one given any is refused with the reason every
+    // package gives (R-checkpoint@4, spec/fixtures/d797-rereview.v1.json, unbuiltDependencies).
+    if (n.kind === "state" && n.deps.length) fail("its dependencies are not those building it would give");
     if (n.local) fail("local-only, built or replaced without a recipe");
     nodes.push(n);
 
