@@ -1959,6 +1959,28 @@ test("C-61: a restore refuses a pausable whose second dependency is not a plain 
   assert.deepEqual(r.definition("q").deps, ["b", "p/locks"], "two pausables over one lock state restore");
 });
 
+// Codex's second re-review of 2026-12-09, item 7: the restored graph shares the lock, and q's
+// default handle reaches it through q's second dependency.
+test("C-61: after a restore, two pausables over one lock state pause and resume together, from either's default handle", () => {
+  const g = createGraph();
+  g.state("a", 1); g.state("b", 2);
+  const p = pausable(g, "p", "a");
+  pausable(g, "q", "b", { control: p });
+  const r = restore(roundTrip(capture(g)), pauseRecipes);
+  r.subscribe("sp", "p"); r.subscribe("sq", "q");
+  const q = pausableOf(r, "q");
+  assert.equal(q.locksId, "p/locks", "q's default handle is over its own lock state");
+  const lock = q.pause("one");
+  assert.deepEqual(r.get("p/locks").value, ["one"]);
+  const held = r.trace.length;
+  r.set("a", 10); r.set("b", 20);
+  assert.ok(!r.trace.slice(held).map(format).some((line) => line.includes("DATA")), "both are paused");
+  pausableOf(r, "p").resume(lock);
+  const sent = r.trace.slice(held).map(format);
+  assert.ok(sent.includes("sp <- p: [PENDING, DATA(10)]"), sent.join("\n"));
+  assert.ok(sent.includes("sq <- q: [PENDING, DATA(20)]"), sent.join("\n"));
+});
+
 test("C-61: a restore refuses a state given a dependency, with the shared reason", () => {
   const { cp, reg } = everyRecipe();
   assert.throws(restoredOver(cp, reg, "b", ["a"]), refusal("b"));

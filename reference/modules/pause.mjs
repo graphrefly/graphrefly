@@ -53,8 +53,7 @@ export function controlPair(g, id) {
   return pauseControl(g, id);
 }
 
-export function pauseControl(g, id) {
-  const locksId = `${id}/locks`;
+export function pauseControl(g, id, locksId = `${id}/locks`) {
   return {
     locksId,
     pause(lock = `${id}#${crypto.randomUUID()}`) {
@@ -83,8 +82,9 @@ export function pausable(g, id, inputId, { control = controlPair(g, id) } = {}) 
   return { id, ...control };
 }
 
-// After a restore: the pausable's handle over the nodes that came back.
-export const pausableOf = (g, id, { control = pauseControl(g, id) } = {}) => ({ id, ...control });
+// After a restore: the pausable's handle over the nodes that came back. Its lock state is the
+// node's second dependency, which may be another pausable's it shared (C-36).
+export const pausableOf = (g, id, { control = pauseControl(g, id, g.definition(id).deps[1]) } = {}) => ({ id, ...control });
 
 // A restore gives the node's saved dependencies and refuses those building it would not give it
 // (R-checkpoint@4, graphrefly:D836): an input and a lock state, distinct, the lock state a plain
