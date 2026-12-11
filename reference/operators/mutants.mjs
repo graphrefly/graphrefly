@@ -1,6 +1,6 @@
 // One family's mutants against the canonical traces. Each mutant is one edit, or a few, of the
-// family module's text, loaded from a temporary copy (the operator modules import nothing), never
-// from the checkout. It must load, and at least one of the family's traces must then run to its
+// family module's text, loaded from a temporary copy, never from the checkout; an import of a
+// sibling module (recover.mjs's of higher-order.mjs) goes to the checkout's file. It must load, and at least one of the family's traces must then run to its
 // end and give something other than its expectation. A mutant that fails to load, or that makes
 // the runner itself throw, does not count as noticed: only a sink that received something else
 // does. A mutant no trace notices means a contract sentence without a trace that holds it, so each
@@ -44,7 +44,7 @@ export function mutantSuite({ module, operators, mutants, minTraces }) {
         edited = edited.replace(text, replacement);
       }
       const file = join(dir, `mutant-${i}.mjs`);
-      writeFileSync(file, edited);
+      writeFileSync(file, edited.replace(/from "\.\/([\w-]+\.mjs)"/g, (_, sibling) => `from "${new URL(`./${sibling}`, import.meta.url).href}"`));
       const mutant = await import(pathToFileURL(file).href); // a mutant that does not load fails here
       const noticed = new Map(); // trace id -> the nodes that differed
       const broke = [];

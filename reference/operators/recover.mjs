@@ -1,8 +1,9 @@
 // catchError, retry and repeat over the reference kernel, written from their contracts
 // (operators/contracts.jsonl, O-catchError, O-retry, O-repeat; graphrefly:D813). Non-normative.
 //
-// This file imports nothing of the checkout, so recover.mutants.test.mjs can load edited copies
-// of it; reference/modules/restart.mjs builds its restartable on the owner here.
+// This file imports only higher-order.mjs, for the one relay both share; recover.mutants.test.mjs
+// loads edited copies of it, whose import goes to the checkout's file (operators/mutants.mjs).
+// reference/modules/restart.mjs builds its restartable on the owner here.
 //
 // catchError   one node that follows its source and, at the source's ERROR, the replacement the
 //              handler gives. handler(error) returns the replacement's definition
@@ -30,15 +31,16 @@
 // clear(handle) }, and an owner takes none of its own (graphrefly:D832). Timers are not JSON, so
 // no recipe holds them: a restored owner waits on the timers of the graph its restore built.
 
+import { relay } from "./higher-order.mjs";
 const completed = (d) => d.terminal?.[0] === "COMPLETE";
 const errored = (d) => d.terminal?.[0] === "ERROR";
 const data = (values) => values.map((v) => ["DATA", v]);
 
 export const recoverPolicies = Object.freeze({ terminal: Object.freeze({ complete: "manual", error: "manual" }), invalidate: "manual" });
 
-export const relay = (ctx) => {
-  for (const values of ctx.deps[0].waves) if (values.length) ctx.down(data(values));
-};
+// One relay for both operator files, so either's callback may give the other's and building
+// recognises it (Codex's third re-review of 2026-12-09, item G).
+export { relay };
 
 // A callback that must give a Node gives its definition { deps, fn, recipe? }. Any other result is
 // the operator's ERROR, as a throw of the callback is (O-common). A built-in relay over nothing is
@@ -283,5 +285,10 @@ export const recoverRecipes = Object.freeze({
     if (!at.deps.length) throw new RangeError(UNBUILT_DEPENDENCIES);
     return relay;
   },
-  "restart.owner": (config, at) => (restoredFrom(at, [...(config?.deps ?? []), `${at.id}/inner`, `${at.id}/restart`]), owner(config, at)),
+  // Its restart node is a plain state (R-restart@3), which a restore builds before the owner.
+  "restart.owner": (config, at) => {
+    restoredFrom(at, [...(config?.deps ?? []), `${at.id}/inner`, `${at.id}/restart`]);
+    if (at.g.describe().find((n) => n.id === `${at.id}/restart`)?.kind !== "state") throw new RangeError(UNBUILT_DEPENDENCIES);
+    return owner(config, at);
+  },
 });

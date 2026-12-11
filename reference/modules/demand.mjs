@@ -99,10 +99,12 @@ export function pullableOf(g, id) {
 
 export const demandRecipes = Object.freeze({
   // A restore gives the node's saved dependencies and refuses those building it would not give it
-  // (R-checkpoint@4, graphrefly:D836): an input and the holder's own demand state. Its reason is
-  // the one every package gives (spec/fixtures/d797-rereview.v1.json, unbuiltDependencies).
-  "demand.holder": ({ serve }, { id, deps, make }) => {
-    if (deps.length !== 2 || deps[1] !== `${id}/demand` || deps[0] === deps[1]) throw new RangeError("its dependencies are not those building it would give");
+  // (R-checkpoint@4, graphrefly:D836): an input and the holder's own demand state, a plain state
+  // (R-demand@1) a restore builds before the holder. Its reason is the one every package gives
+  // (spec/fixtures/d797-rereview.v1.json, unbuiltDependencies).
+  "demand.holder": ({ serve }, { g, id, deps, make }) => {
+    const demandState = g.describe().find((n) => n.id === `${id}/demand`)?.kind === "state";
+    if (deps.length !== 2 || deps[1] !== `${id}/demand` || deps[0] === deps[1] || !demandState) throw new RangeError("its dependencies are not those building it would give");
     return { fn: holder(make(serve.ref, serve.config).fn), setup: holderSetup };
   },
 });

@@ -83,8 +83,19 @@ export function pausable(g, id, inputId, { control = controlPair(g, id) } = {}) 
 }
 
 // After a restore: the pausable's handle over the nodes that came back. Its lock state is the
-// node's second dependency, which may be another pausable's it shared (C-36).
-export const pausableOf = (g, id, { control = pauseControl(g, id, g.definition(id).deps[1]) } = {}) => ({ id, ...control });
+// node's second dependency, which may be another pausable's it shared (C-36). Over a node that is
+// not a pausable over a lock state it throws, before it writes anything.
+export const pausableOf = (g, id, { control } = {}) => {
+  if (control === undefined) {
+    // A restored pausable runs its restore's wrapper of pausableFn, and keeps its recipe.
+    const { fn, deps, recipe } = g.definition(id);
+    const pausableNode = fn === pausableFn || recipe?.ref === "pause.pausable";
+    const lockState = deps.length === 2 && g.describe().find((n) => n.id === deps[1])?.kind === "state";
+    if (!pausableNode || !lockState) throw new RangeError(`pausableOf: ${id} is not a pausable over a lock state`);
+    control = pauseControl(g, id, deps[1]);
+  }
+  return { id, ...control };
+};
 
 // A restore gives the node's saved dependencies and refuses those building it would not give it
 // (R-checkpoint@4, graphrefly:D836): an input and a lock state, distinct, the lock state a plain

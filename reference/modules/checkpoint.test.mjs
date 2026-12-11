@@ -2046,3 +2046,48 @@ test("C-61: a built-in relay over no dependency is refused when it is built; a c
   const custom = { ...hoRecipes, one: () => one, custom: () => () => ({ deps: [], fn: one, recipe: { ref: "one" } }) };
   assert.doesNotThrow(() => restore(roundTrip(capture(k)), custom), "and restores");
 });
+
+// Codex's third re-review of 2026-12-09, item E: a holder's demand node and an owner's restart node
+// are plain states (R-demand@1, R-restart@3). A checkpoint whose control node is a computed node's
+// record, its id kept, is refused naming the holder or owner (R-checkpoint@4, graphrefly:D836).
+test("C-61: a restore refuses a holder or a restart owner whose control node is not a plain state", () => {
+  const { cp, reg } = everyRecipe();
+  const replaced = (control) => {
+    const edited = structuredClone(cp);
+    const computed = edited.nodes.find((n) => n.id === "history");
+    edited.nodes = edited.nodes.map((n) => (n.id === control ? { ...structuredClone(computed), id: control } : n));
+    return () => restore(edited, reg);
+  };
+  assert.throws(replaced("holder/demand"), refusal("holder"), "the demand node is a history");
+  assert.throws(replaced("retry/restart"), refusal("retry"), "the restart node is a history");
+});
+
+// Codex's third re-review of 2026-12-09, item G: a pausable's default handle is given over a
+// pausable whose second dependency is a state, and over nothing else; it writes nothing then.
+test("pausableOf over a node that is not a pausable throws and writes nothing", () => {
+  const g = createGraph();
+  g.state("a", 1); g.state("b", ["user"]);
+  g.node("other", ["a", "b"], (ctx) => ctx.down([["DATA", 0]]));
+  assert.throws(() => pausableOf(g, "other").pause("one"), RangeError);
+  assert.deepEqual(g.get("b").value, ["user"], "the other node's input is untouched");
+  assert.throws(() => pausableOf(g, "a"), RangeError);
+});
+
+// Codex's third re-review of 2026-12-09, item G: the two operator files share one relay, so a relay
+// over nothing from either is refused when it is built, by switchMap and by catchError alike.
+test("a relay over nothing from the other operator file is refused when it is built", async () => {
+  const higher = await import("../operators/higher-order.mjs");
+  const recover = await import("../operators/recover.mjs");
+  const g = createGraph();
+  g.state("a", 1);
+  higher.switchMap(g, "s", "a", () => ({ deps: [], fn: recover.relay }));
+  g.subscribe("k", "s");
+  assert.ok(!g.describe().some((n) => n.id === "s/inner"), "switchMap built no relay over nothing");
+  const h = createGraph();
+  h.state("a", 1);
+  recover.catchError(h, "c", "a", () => ({ deps: [], fn: higher.relay }));
+  h.subscribe("k", "c");
+  h.error("a", "boom");
+  assert.ok(!h.describe().some((n) => n.id === "c/inner"), "catchError built no relay over nothing");
+  assert.equal(higher.relay, recover.relay, "one relay");
+});
