@@ -123,7 +123,8 @@ async function load(module, edits) {
     edited = edited.replace(from, () => to);
   }
   const file = join(dir, `${module}-${made++}.mjs`);
-  writeFileSync(file, edited);
+  // An import of a sibling module (recover.mjs's of higher-order.mjs) goes to the checkout's file.
+  writeFileSync(file, edited.replace(/from "\.\/([\w-]+\.mjs)"/g, (_, sibling) => `from "${new URL(`./${sibling}`, import.meta.url).href}"`));
   return import(pathToFileURL(file).href);
 }
 const usable = Promise.all(traces.filter((trace) => !unrunnable(trace)).map(async (trace) => ((await passes(trace)) ? trace : null))).then((found) => found.filter(Boolean));
