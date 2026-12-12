@@ -42,9 +42,15 @@
 
 import { isDeepStrictEqual } from "node:util";
 import { assertLocalName, createGraph } from "../kernel/kernel.mjs";
+import { higherOrderRecipes } from "../operators/higher-order.mjs";
+import { recoverRecipes } from "../operators/recover.mjs";
 import { withDependencies } from "./context.mjs";
 
 const notRestorable = (id, reason) => new Error(`not restorable: ${id}: ${reason}`);
+const UNBUILT_DEPENDENCIES = "its dependencies are not those building it would give";
+// The operators that place each inner in a node of their own and rewire to it. Such a node is
+// always computed, so beside its source none of their lifetime's dependencies is a state.
+const placesInners = new Set([higherOrderRecipes["higher.map"], recoverRecipes["recover.catchError"]]);
 const json = (v, id, reason) => {
   try {
     const text = JSON.stringify(v);
@@ -203,7 +209,7 @@ function prepareCheckpoint(checkpoint, registry) {
     if (!ids(n.deps)) fail("invalid dependencies");
     // A state is built over no dependency, so one given any is refused with the reason every
     // package gives (R-checkpoint@4, spec/fixtures/d797-rereview.v1.json, unbuiltDependencies).
-    if (n.kind === "state" && n.deps.length) fail("its dependencies are not those building it would give");
+    if (n.kind === "state" && n.deps.length) fail(UNBUILT_DEPENDENCIES);
     if (n.local) fail("local-only, built or replaced without a recipe");
     nodes.push(n);
 
@@ -272,6 +278,7 @@ export function restore(checkpoint, registry, graphOptions) {
       throw new Error(`not restorable: ${id}: ${reason}`, { cause: error });
     }
   };
+  const states = new Set(nodes.filter((n) => n.kind === "state").map((n) => n.id));
   for (const n of nodes) {
     const { saved } = n;
     if (n.kind === "state") {
@@ -280,6 +287,9 @@ export function restore(checkpoint, registry, graphOptions) {
       if (saved.values.length) g.batch(() => saved.values.forEach((v) => g.set(n.id, v)));
       if (saved.ended) g[saved.ended[0] === "COMPLETE" ? "complete" : "error"](n.id, saved.ended[1]);
       continue;
+    }
+    if (placesInners.has(registry[n.recipe.ref]) && saved?.deps?.some((d) => !n.deps.includes(d) && states.has(d))) {
+      throw notRestorable(n.id, UNBUILT_DEPENDENCIES);
     }
     const { fn, setup } = make(n.recipe.ref, n.recipe.config, n.id, n.deps);
     const seed = saved && {

@@ -1864,7 +1864,7 @@ import { sample as sampleOp, takeUntil as takeUntilOp, buffer as bufferOp, buffe
 import { debounce, throttle, auditTime, delay, bufferTime, timeout, timeRecipes } from "../operators/time.mjs";
 import { catchError as catchErrorOp, retry as retryOp, recoverRecipes } from "../operators/recover.mjs";
 import { latestAsync as latestAsyncOp, asyncRecipes } from "../operators/async.mjs";
-import { concatMap as concatMapOp, higherOrderRecipes as higherRecipes } from "../operators/higher-order.mjs";
+import { concatMap as concatMapOp, exhaustMap as exhaustMapOp, higherOrderRecipes as higherRecipes } from "../operators/higher-order.mjs";
 import { history as historyOp, historyRecipes } from "./history.mjs";
 
 const everyRecipe = () => {
@@ -2167,4 +2167,84 @@ test("pausableOf refuses the pausable's function over one state twice, or over a
   // A control given is the caller's own, as before.
   const given = { pause: () => "given" };
   assert.equal(pausableOf(g, "one", { control: given }).pause(), "given");
+});
+
+// The follow-up to Codex's fourth re-review, 2026-12-12: an operator that places its inner in a node
+// of its own rewires to it, and that node is always computed (R-node@4). A live operator saves it as a
+// dependency of its lifetime, so one whose record is a state's is refused, naming the operator
+// (R-checkpoint@4, graphrefly:D836).
+const innerOperators = {
+  switchMap, mergeMap, concatMap: concatMapOp, exhaustMap: exhaustMapOp, catchError: catchErrorOp,
+};
+const overB = () => () => ({ deps: ["b"], fn: relay, recipe: { ref: "higher.relay" } });
+const innerRegistry = { ...hoRecipes, ...recoverRecipes, overB };
+// s over a, its inner over b; live, or released before the capture.
+const withInner = (name, live) => {
+  const g = createGraph();
+  g.state("a", 1); g.state("b", 2); g.state("c", 3);
+  g.node("twice", ["c"], (ctx) => ctx.down([["DATA", ctx.deps[0].value * 2]]), { recipe: { ref: "twice" } });
+  innerOperators[name](g, "s", "a", overB(), { recipe: { ref: "overB" } });
+  g.subscribe("k", "s");
+  if (name === "catchError") g.error("a", "boom");
+  if (!live) g.unsubscribe("k", "s");
+  return roundTrip(capture(g));
+};
+const twice = () => (ctx) => ctx.down([["DATA", ctx.deps[0].value * 2]]);
+const slotAs = (cp, id, slot = "s/inner") => {
+  const edited = structuredClone(cp);
+  const record = edited.nodes.find((n) => n.id === id);
+  edited.nodes = edited.nodes.map((n) => (n.id === slot ? { ...structuredClone(record), id: slot } : n));
+  return edited;
+};
+for (const name of Object.keys(innerOperators)) {
+  test(`C-61: a restore refuses a live ${name} whose inner is a plain state, once restored too`, () => {
+    const cp = withInner(name, true);
+    assert.deepEqual(cp.nodes.find((n) => n.id === "s").saved.deps.at(-1), "s/inner");
+    const again = roundTrip(capture(restore(cp, { ...innerRegistry, twice })));
+    for (const checkpoint of [cp, again]) {
+      assert.throws(() => restore(slotAs(checkpoint, "b"), { ...innerRegistry, twice }), refusal("s"));
+    }
+  });
+  test(`C-61: a ${name} restores over its own inner, live and cold, and live over another computed node in its place`, () => {
+    for (const [cp, over] of [[withInner(name, true), "b"], [withInner(name, false), "b"], [slotAs(withInner(name, true), "twice"), "c"]]) {
+      let g = restore(cp, { ...innerRegistry, twice });
+      g = restore(roundTrip(capture(g)), { ...innerRegistry, twice });
+      g.subscribe("k", "s");
+      g.set(over, 5);
+      assert.deepEqual([g.get("s").value, g.get("s").ended], [over === "b" ? 5 : 10, null]);
+    }
+  });
+}
+test("C-61: a live mergeMap is refused over a state in its second inner's place as in its first's", () => {
+  const g = createGraph();
+  g.state("a", "b"); g.state("b", 2); g.state("c", 3);
+  mergeMap(g, "s", "a", follow(), { recipe: { ref: "follow" } });
+  g.subscribe("k", "s");
+  g.set("a", "c");
+  const cp = roundTrip(capture(g));
+  assert.deepEqual(cp.nodes.find((n) => n.id === "s").saved.deps, ["a", "s/inner", "s/inner1"]);
+  assert.doesNotThrow(() => restore(cp, innerRegistry));
+  for (const slot of ["s/inner", "s/inner1"]) assert.throws(() => restore(slotAs(cp, "b", slot), innerRegistry), refusal("s"), slot);
+});
+// What the refusal leaves as it was: a node of the host's own that rewires to a state, one whose
+// recipe has the operator's name included, and a state the host made at the inner's name.
+test("a node of the host's own that rewired to a state restores, under an operator's recipe name too", () => {
+  for (const ref of ["mine", "higher.map", "recover.catchError"]) {
+    const mine = (ctx) => (ctx.deps.length === 1 ? ctx.rewire(["a", "b"]) : ctx.down([["DATA", ctx.deps[1].value]]));
+    const g = createGraph();
+    g.state("a", 1); g.state("b", 2);
+    g.node("n", ["a"], mine, { recipe: { ref, config: null } });
+    g.subscribe("k", "n");
+    const r = restore(roundTrip(capture(g)), { ...innerRegistry, [ref]: () => mine });
+    r.subscribe("k", "n");
+    r.set("b", 5);
+    assert.equal(r.get("n").value, 5, ref);
+  }
+});
+test("a switchMap never run restores beside a state the host made at its inner's name", () => {
+  const g = createGraph();
+  g.state("a", 1); g.state("b", 2);
+  switchMap(g, "s", "a", overB(), { recipe: { ref: "overB" } });
+  g.state("s/inner", 2);
+  assert.doesNotThrow(() => restore(roundTrip(capture(g)), innerRegistry));
 });
