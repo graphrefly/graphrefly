@@ -2248,3 +2248,72 @@ test("a switchMap never run restores beside a state the host made at its inner's
   g.state("s/inner", 2);
   assert.doesNotThrow(() => restore(roundTrip(capture(g)), innerRegistry));
 });
+
+// Codex's fifth re-review, 2026-12-12, F5: what a live operator depends on is checked by what its own
+// function admits, not by which registry entry built it nor by its declared dependencies.
+const wrapped = Object.fromEntries(Object.entries(innerRegistry).map(([ref, make]) => [ref, (config, at) => make(config, at)]));
+const editing = (cp, id, edit) => {
+  const edited = structuredClone(cp);
+  edit(edited.nodes.find((n) => n.id === id));
+  return edited;
+};
+test("C-61: a switched catchError over a state in its inner's place is refused with its declared dependency edited to it too", () => {
+  const cp = editing(slotAs(withInner("catchError", true), "b"), "s", (s) => { s.deps = ["s/inner"]; s.recipe.config.sourceId = "s/inner"; });
+  assert.throws(() => restore(cp, { ...innerRegistry, twice }), refusal("s"));
+});
+for (const name of Object.keys(innerOperators)) {
+  test(`C-61: a live ${name} over a state in its inner's place is refused under a registry whose entry calls the built-in one`, () => {
+    const registry = { ...wrapped, twice };
+    assert.throws(() => restore(slotAs(withInner(name, true), "b"), registry), refusal("s"));
+  });
+  test(`C-61: a live ${name} is refused over lifetime dependencies no run of it requests`, () => {
+    const cp = withInner(name, true);
+    const inner = cp.nodes.find((n) => n.id === "s").saved.deps.at(-1);
+    // Another node in the inner's place, the inner twice, and the inner ahead of the source.
+    for (const deps of [["a", "twice"], ["a", inner, inner], [inner, "a"], ["twice"]]) {
+      const edited = editing(cp, "s", (s) => { s.saved.deps = deps; s.saved.inputs = deps.map(() => s.saved.inputs[0]); });
+      assert.throws(() => restore(edited, { ...innerRegistry, twice }), refusal("s"), deps.join());
+    }
+  });
+  test(`${name} restores under an entry that calls the built-in one, and once ended whatever else its record holds`, () => {
+    const registry = { ...wrapped, twice };
+    for (const live of [true, false]) {
+      const g = restore(withInner(name, live), registry);
+      g.subscribe("k", "s");
+      g.set("b", 5);
+      assert.deepEqual([g.get("s").value, g.get("s").ended], [5, null]);
+    }
+    const ended = editing(slotAs(withInner(name, true), "b"), "s", (s) => { s.saved.ended = ["COMPLETE"]; });
+    const g = restore(ended, registry);
+    assert.deepEqual([g.get("s").value, g.get("s").ended], [2, ["COMPLETE"]]);
+  });
+  // An inner's node that exists is replaced after the wave, and then the kernel refuses the rewire
+  // to one that depends on the operator: the operator's private state holds an inner its
+  // dependencies lack, and nothing was edited.
+  test(`${name} whose rewire to an inner that depends on it was refused is captured and restores`, () => {
+    const onSelf = () => () => ({ deps: ["s"], fn: relay, recipe: { ref: "higher.relay" } });
+    const g = createGraph({ report: () => {} });
+    g.state("a", 1); g.state("b", 2);
+    g.node("s/inner", ["b"], relay, { recipe: { ref: "higher.relay" } });
+    innerOperators[name](g, "s", "a", onSelf(), { recipe: { ref: "onSelf" } });
+    g.subscribe("k", "s");
+    if (name === "catchError") g.error("a", "boom");
+    const cp = roundTrip(capture(g));
+    const { saved } = cp.nodes.find((n) => n.id === "s");
+    assert.equal(saved.deps, undefined);
+    assert.ok(saved.state.switched ?? saved.state.inners.length === 1);
+    const again = roundTrip(capture(restore(cp, { ...innerRegistry, onSelf })));
+    assert.deepEqual(again.nodes.find((n) => n.id === "s").saved, saved);
+  });
+}
+test("C-61: a live mergeMap is refused over a position beyond its capacity", () => {
+  const g = createGraph();
+  g.state("a", 1); g.state("b", 2);
+  mergeMap(g, "s", "a", overB(), { capacity: 1, recipe: { ref: "overB" } });
+  g.subscribe("k", "s");
+  const cp = roundTrip(capture(g));
+  const second = structuredClone(cp.nodes.find((n) => n.id === "s/inner"));
+  cp.nodes.push({ ...second, id: "s/inner1" });
+  assert.doesNotThrow(() => restore(cp, innerRegistry));
+  assert.throws(() => restore(editing(cp, "s", (s) => { s.saved.deps = ["a", "s/inner1"]; }), innerRegistry), refusal("s"));
+});

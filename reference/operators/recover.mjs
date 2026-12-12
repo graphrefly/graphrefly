@@ -61,7 +61,7 @@ function catchErrorOf({ sourceId }, { g, id }, handler) {
     const opts = def.recipe ? { recipe: def.recipe } : {};
     if (exists()) g.replace(innerId, def.deps, def.fn, opts); else g.node(innerId, def.deps, def.fn, opts);
   };
-  return (ctx) => {
+  const run = (ctx) => {
     const switched = ctx.state.get()?.switched === true;
     const followed = ctx.deps.find((d) => d.id === (switched ? innerId : sourceId));
     ctx.state.set({ switched });
@@ -81,6 +81,11 @@ function catchErrorOf({ sourceId }, { g, id }, handler) {
     ctx.state.set({ switched: true });
     ctx.rewire([innerId]);
   };
+  // Whether it could have had a lifetime over `deps`, for a restore, as higher-order.mjs's `admits`:
+  // its source, or, once it switched, its replacement, a computed node.
+  run.admits = (st, deps, computed) => deps.length === 1
+    && (st?.switched === true && deps[0] === innerId ? computed(innerId) : deps[0] === sourceId);
+  return run;
 }
 
 // `handler(error)` returns the replacement's definition { deps, fn, recipe? }. With `recipe`, a

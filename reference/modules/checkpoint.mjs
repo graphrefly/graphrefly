@@ -42,15 +42,10 @@
 
 import { isDeepStrictEqual } from "node:util";
 import { assertLocalName, createGraph } from "../kernel/kernel.mjs";
-import { higherOrderRecipes } from "../operators/higher-order.mjs";
-import { recoverRecipes } from "../operators/recover.mjs";
 import { withDependencies } from "./context.mjs";
 
 const notRestorable = (id, reason) => new Error(`not restorable: ${id}: ${reason}`);
 const UNBUILT_DEPENDENCIES = "its dependencies are not those building it would give";
-// The operators that place each inner in a node of their own and rewire to it. Such a node is
-// always computed, so beside its source none of their lifetime's dependencies is a state.
-const placesInners = new Set([higherOrderRecipes["higher.map"], recoverRecipes["recover.catchError"]]);
 const json = (v, id, reason) => {
   try {
     const text = JSON.stringify(v);
@@ -278,7 +273,7 @@ export function restore(checkpoint, registry, graphOptions) {
       throw new Error(`not restorable: ${id}: ${reason}`, { cause: error });
     }
   };
-  const states = new Set(nodes.filter((n) => n.kind === "state").map((n) => n.id));
+  const computed = new Set(nodes.filter((n) => n.kind === "node").map((n) => n.id));
   for (const n of nodes) {
     const { saved } = n;
     if (n.kind === "state") {
@@ -288,10 +283,12 @@ export function restore(checkpoint, registry, graphOptions) {
       if (saved.ended) g[saved.ended[0] === "COMPLETE" ? "complete" : "error"](n.id, saved.ended[1]);
       continue;
     }
-    if (placesInners.has(registry[n.recipe.ref]) && saved?.deps?.some((d) => !n.deps.includes(d) && states.has(d))) {
+    const { fn, setup } = make(n.recipe.ref, n.recipe.config, n.id, n.deps);
+    // An operator that places nodes and rewires to them says which lifetimes it could have had
+    // (its function's `admits`), whatever registry entry gave the function.
+    if (fn.admits && saved && !saved.ended && !fn.admits(saved.state, saved.deps ?? n.deps, (id) => computed.has(id))) {
       throw notRestorable(n.id, UNBUILT_DEPENDENCIES);
     }
-    const { fn, setup } = make(n.recipe.ref, n.recipe.config, n.id, n.deps);
     const seed = saved && {
       values: saved.values, ended: saved.ended, state: saved.state, ...(saved.deps && { deps: saved.deps }),
       // An ended node never runs again, so it gets no note to compare with.

@@ -75,7 +75,7 @@ export function operator({ sourceId, mode, capacity }, { g, id }, projectFn) {
     if (exists(inner(k))) g.replace(inner(k), def.deps, def.fn, opts); else g.node(inner(k), def.deps, def.fn, opts);
   };
 
-  return (ctx) => {
+  const run = (ctx) => {
     // inners: the inners held, as the last requested dependency list has them. queue: the outer
     // values that wait, unprojected.
     const st = ctx.state.get() ?? { inners: [], queue: [], sourceDone: false };
@@ -136,6 +136,16 @@ export function operator({ sourceId, mode, capacity }, { g, id }, projectFn) {
     if (changed) ctx.rewire([sourceId, ...inners.map((x) => x.node)]);
     if (sourceDone && !inners.length) ctx.down([["COMPLETE"]]); // a waiting value implies a held inner
   };
+  // Whether the operator could have had a lifetime over `deps`, for a restore (R-checkpoint@4): its
+  // source, then inners, each a computed node (`computed` says whether an id is one) at a position
+  // of its own. The inners `st` holds are not compared: a refused rewire, as to an inner that
+  // depends on the operator, leaves `st` ahead of the dependencies.
+  run.admits = (st, [source, ...held], computed) => source === sourceId && new Set(held).size === held.length
+    && held.every((node) => {
+      const k = node.startsWith(inner(0)) ? Number(node.slice(inner(0).length)) : NaN;
+      return k < bound && node === inner(k) && computed(node);
+    });
+  return run;
 }
 
 // `project(value)` returns the inner's definition { deps, fn, recipe? }. With `recipe`, a recipe
