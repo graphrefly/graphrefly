@@ -2091,3 +2091,80 @@ test("a relay over nothing from the other operator file is refused when it is bu
   assert.ok(!h.describe().some((n) => n.id === "c/inner"), "catchError built no relay over nothing");
   assert.equal(higher.relay, recover.relay, "one relay");
 });
+
+// Codex's fourth re-review of 2026-12-11, finding 1: a restart replaces the owner's inner
+// (R-restart@3), and a state is never replaced (R-node@4), so an owner over an inner that is a state
+// is refused naming the owner (R-checkpoint@4, graphrefly:D836). An inner that is another computed
+// node, as a replace before the capture can leave it, still restores, and restarts.
+const innerAs = (cp, id) => {
+  const edited = structuredClone(cp);
+  const record = edited.nodes.find((n) => n.id === id);
+  edited.nodes = edited.nodes.map((n) => (n.id === "retry/inner" ? { ...structuredClone(record), id: "retry/inner" } : n));
+  return edited;
+};
+test("C-61: a restore refuses a restart owner whose inner is a plain state", () => {
+  const { cp, reg } = everyRecipe();
+  assert.throws(() => restore(innerAs(cp, "b"), reg), refusal("retry"));
+});
+test("C-61: a restart owner restores and restarts over its own inner, and over another computed node in its place", () => {
+  const { cp, reg } = everyRecipe();
+  for (const edited of [cp, innerAs(cp, "distinctUntilChanged"), innerAs(cp, "zip")]) {
+    const g = restore(edited, reg);
+    g.subscribe("k", "retry");
+    const before = g.get("retry").value;
+    const trace = during(g, () => restartableOf(g, "retry").restart());
+    assert.ok(trace.some((line) => line.startsWith("k <- retry: ") && line.includes("DATA(")), "the new instance receives its inputs again");
+    assert.deepEqual([g.get("retry").value, g.get("retry").ended], [before, null]);
+  }
+});
+
+// Codex's fourth re-review, finding 6: the node's function tells a pausable, not its recipe's name,
+// and a checkpoint taken while the pausable ran gives what one taken cold gives.
+test("pausableOf goes by the node's function, the same after a cold and a live capture", () => {
+  const registry = { ...pauseRecipes, ...gateRecipes };
+  for (const live of [false, true]) {
+    const g = createGraph();
+    g.state("a", 1); g.state("locks", []);
+    pausable(g, "module", "a"); pauseOp(g, "gate", "a", "locks");
+    if (live) { g.subscribe("k1", "module"); g.subscribe("k2", "gate"); }
+    let r = g;
+    for (const times of ["as built", "restored", "restored twice"]) {
+      for (const [id, locks] of [["module", "module/locks"], ["gate", "locks"]]) {
+        const handle = pausableOf(r, id);
+        const lock = handle.pause("one");
+        assert.deepEqual(r.get(locks).value, ["one"], `${id}, ${times}, live ${live}`);
+        handle.resume(lock);
+        assert.deepEqual(r.get(locks).value, [], `${id}, ${times}, live ${live}`);
+      }
+      r = restore(roundTrip(capture(r)), registry);
+      if (live) { r.subscribe("k1", "module"); r.subscribe("k2", "gate"); }
+    }
+  }
+});
+test("pausableOf refuses another function under a pausable's recipe name, as built and after a cold and a live restore", () => {
+  for (const ref of ["pause.pausable", "operators.pause"]) {
+    for (const live of [false, true]) {
+      const other = (ctx) => ctx.down([["DATA", 0]]);
+      const g = createGraph();
+      g.state("a", 1); g.state("b", ["user"]);
+      g.node("other", ["a", "b"], other, { recipe: { ref, config: null } });
+      if (live) g.subscribe("k", "other");
+      for (const graph of [g, restore(roundTrip(capture(g)), { [ref]: () => other })]) {
+        assert.throws(() => pausableOf(graph, "other").pause("one"), RangeError, `${ref}, live ${live}`);
+        assert.deepEqual(graph.get("b").value, ["user"]);
+      }
+    }
+  }
+});
+test("pausableOf refuses the pausable's function over one state twice, or over a computed lock node", () => {
+  const g = createGraph();
+  g.state("b", ["user"]);
+  const { fn } = (() => { const h = createGraph(); h.state("a", 1); pausable(h, "p", "a"); return h.definition("p"); })();
+  g.node("c", ["b"], (ctx) => ctx.down([["DATA", []]]));
+  g.node("twice", ["b", "b"], fn); g.node("computed", ["b", "c"], fn); g.node("one", ["b"], fn);
+  for (const id of ["twice", "computed", "one"]) assert.throws(() => pausableOf(g, id).pause("one"), RangeError, id);
+  assert.deepEqual(g.get("b").value, ["user"]);
+  // A control given is the caller's own, as before.
+  const given = { pause: () => "given" };
+  assert.equal(pausableOf(g, "one", { control: given }).pause(), "given");
+});

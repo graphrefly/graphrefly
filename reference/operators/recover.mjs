@@ -285,10 +285,12 @@ export const recoverRecipes = Object.freeze({
     if (!at.deps.length) throw new RangeError(UNBUILT_DEPENDENCIES);
     return relay;
   },
-  // Its restart node is a plain state (R-restart@3), which a restore builds before the owner.
+  // A restart replaces its inner, a computed node, and its restart node is a plain state
+  // (R-restart@3); a restore builds both before the owner.
   "restart.owner": (config, at) => {
     restoredFrom(at, [...(config?.deps ?? []), `${at.id}/inner`, `${at.id}/restart`]);
-    if (at.g.describe().find((n) => n.id === `${at.id}/restart`)?.kind !== "state") throw new RangeError(UNBUILT_DEPENDENCIES);
+    const kindOf = (id) => at.g.describe().find((n) => n.id === id)?.kind;
+    if (kindOf(`${at.id}/inner`) !== "node" || kindOf(`${at.id}/restart`) !== "state") throw new RangeError(UNBUILT_DEPENDENCIES);
     return owner(config, at);
   },
 });

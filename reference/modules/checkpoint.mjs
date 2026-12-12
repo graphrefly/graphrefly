@@ -124,11 +124,15 @@ export function capture(g) {
   return JSON.parse(JSON.stringify(checkpoint));
 }
 
+// The function a node was built with: the real one of a restored node's wrapper, else the one given.
+const realFns = new WeakMap();
+export const realFn = (fn) => realFns.get(fn) ?? fn;
+
 // The function a restored node runs: on the seeded instance's first run (ctx.seed), it compares
 // each dependency with what the node had received and runs the real function only on a change,
 // with only the changed dependencies; on any other run it is the real function.
 function restorable(real) {
-  return (ctx) => {
+  const run = (ctx) => {
     const note = ctx.seed;
     if (!note) { real(ctx); return; }
     // Per dependency, what it brings: a changed value comes with its snapshot arrays; an end
@@ -145,6 +149,8 @@ function restorable(real) {
     // The seed holds the value and private state.
     if (changed) real(withDependencies(ctx, deps));
   };
+  realFns.set(run, real);
+  return run;
 }
 
 // The nodes in checkpoint order, a node's declared dependencies that are not built yet first, in

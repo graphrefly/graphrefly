@@ -1,5 +1,6 @@
 import { assertLocalName } from "../kernel/kernel.mjs";
 import { gatePolicies, isPaused, pausableFn } from "../operators/gate.mjs";
+import { realFn } from "./checkpoint.mjs";
 
 export { isPaused };
 
@@ -83,15 +84,14 @@ export function pausable(g, id, inputId, { control = controlPair(g, id) } = {}) 
 }
 
 // After a restore: the pausable's handle over the nodes that came back. Its lock state is the
-// node's second dependency, which may be another pausable's it shared (C-36). Over a node that is
-// not a pausable over a lock state it throws, before it writes anything.
+// node's second dependency, which may be another pausable's it shared (C-36). Over a node that does
+// not run the pausable's function over an input and a lock state, whatever its recipe is called, it
+// throws, before it writes anything. A control given is the caller's to pair with the node.
 export const pausableOf = (g, id, { control } = {}) => {
   if (control === undefined) {
-    // A restored pausable runs its restore's wrapper of pausableFn, and keeps its recipe.
-    const { fn, deps, recipe } = g.definition(id);
-    const pausableNode = fn === pausableFn || recipe?.ref === "pause.pausable";
-    const lockState = deps.length === 2 && g.describe().find((n) => n.id === deps[1])?.kind === "state";
-    if (!pausableNode || !lockState) throw new RangeError(`pausableOf: ${id} is not a pausable over a lock state`);
+    const { fn, deps } = g.definition(id);
+    const lockState = deps.length === 2 && deps[0] !== deps[1] && g.describe().find((n) => n.id === deps[1])?.kind === "state";
+    if (realFn(fn) !== pausableFn || !lockState) throw new RangeError(`pausableOf: ${id} is not a pausable over a lock state`);
     control = pauseControl(g, id, deps[1]);
   }
   return { id, ...control };
