@@ -162,19 +162,29 @@ function restorable(real) {
 function buildOrder(nodes, dependencies = (n) => n.deps) {
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const done = new Set(), order = [];
-  const visit = (n, path) => {
-    if (done.has(n.id)) return;
-    if (path.has(n.id)) throw notRestorable(n.id, "depends on itself");
-    path.add(n.id);
-    for (const d of dependencies(n)) {
-      if (!byId.has(d)) throw notRestorable(n.id, `depends on ${d}, which is not in the checkpoint`);
-      visit(byId.get(d), path);
+  // On an explicit stack, so the call stack does not bound a chain's length.
+  for (const root of nodes) {
+    if (done.has(root.id)) continue;
+    const path = new Set([root.id]);
+    const stack = [{ n: root, rest: dependencies(root).values() }];
+    while (stack.length) {
+      const { n, rest } = stack.at(-1);
+      const { value: id, done: none } = rest.next();
+      if (none) {
+        stack.pop();
+        path.delete(n.id);
+        done.add(n.id);
+        order.push(n);
+        continue;
+      }
+      const d = byId.get(id);
+      if (!d) throw notRestorable(n.id, `depends on ${id}, which is not in the checkpoint`);
+      if (path.has(id)) throw notRestorable(id, "depends on itself");
+      if (done.has(id)) continue;
+      path.add(id);
+      stack.push({ n: d, rest: dependencies(d).values() });
     }
-    path.delete(n.id);
-    done.add(n.id);
-    order.push(n);
-  };
-  for (const n of nodes) visit(n, new Set());
+  }
   return order;
 }
 

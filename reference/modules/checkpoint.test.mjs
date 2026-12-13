@@ -1862,22 +1862,23 @@ import { derived as derivedOp, stateRecipes } from "../operators/state.mjs";
 import { valve as valveOp, pause as pauseOp, gateRecipes } from "../operators/gate.mjs";
 import { sample as sampleOp, takeUntil as takeUntilOp, buffer as bufferOp, bufferCount as bufferCountOp, notifierRecipes } from "../operators/notifier.mjs";
 import { debounce, throttle, auditTime, delay, bufferTime, timeout, timeRecipes } from "../operators/time.mjs";
-import { catchError as catchErrorOp, retry as retryOp, recoverRecipes } from "../operators/recover.mjs";
+import { catchError as catchErrorOp, retry as retryOp, repeat as repeatOp, recoverRecipes } from "../operators/recover.mjs";
 import { latestAsync as latestAsyncOp, asyncRecipes } from "../operators/async.mjs";
-import { concatMap as concatMapOp, exhaustMap as exhaustMapOp, higherOrderRecipes as higherRecipes } from "../operators/higher-order.mjs";
+import { concatMap as concatMapOp, exhaustMap as exhaustMapOp, mergeMap as mergeMapOp, switchMap as switchMapOp, higherOrderRecipes as higherRecipes } from "../operators/higher-order.mjs";
 import { history as historyOp, historyRecipes } from "./history.mjs";
 
-const everyRecipe = () => {
+const everyRecipe = (more = () => {}) => {
   const id = { ref: "id" };
+  const toB = (ref) => () => ({ deps: ["b"], fn: relay, recipe: { ref } });
   const reg = {
     ...combineRecipes, ...transformRecipes, ...accumulateRecipes, ...compareRecipes, ...selectRecipes, ...stateRecipes,
     ...gateRecipes, ...notifierRecipes, ...timeRecipes, ...recoverRecipes, ...asyncRecipes, ...higherRecipes,
     ...pauseRecipes, ...historyRecipes, ...demandRecipes, ...restartRecipes,
     id: () => (x) => x, sum: () => (p, q) => p + q, add: () => (acc, x) => acc + x, yes: () => () => true,
-    job: () => async (x) => x, follow: () => (x) => ({ deps: ["b"], fn: relay }), page: () => (ctx) => ctx.down([["DATA", 0]]),
-    handler: () => () => ({ deps: ["b"], fn: relay }), fwd: () => (ctx) => { for (const w of ctx.deps[0].waves) if (w.length) ctx.down(w.map((v) => ["DATA", v])); },
+    job: () => async (x) => x, follow: () => toB("higher.relay"), page: () => (ctx) => ctx.down([["DATA", 0]]),
+    handler: () => toB("recover.relay"), fwd: () => (ctx) => { for (const w of ctx.deps[0].waves) if (w.length) ctx.down(w.map((v) => ["DATA", v])); },
   };
-  const g = createGraph();
+  const g = createGraph({ timers: { set: () => 0, clear: () => {} } }); // no time passes
   g.state("a", 1); g.state("b", 2); g.state("x", 9);
   mergeOp(g, "merge", ["a", "b"]); withLatestFromOp(g, "withLatestFrom", "a", ["b"]); zipOp(g, "zip", ["a", "b"]);
   concatOp(g, "concat", ["a", "b"]); raceOp(g, "race", ["a", "b"]);
@@ -1891,12 +1892,13 @@ const everyRecipe = () => {
   sampleOp(g, "sample", "a", "b"); takeUntilOp(g, "takeUntil", "a", "b"); bufferOp(g, "buffer", "a", "b"); bufferCountOp(g, "bufferCount", "a", 2);
   debounce(g, "debounce", "a", 5); throttle(g, "throttle", "a", 5); auditTime(g, "auditTime", "a", 5);
   delay(g, "delay", "a", 5); bufferTime(g, "bufferTime", "a", 5); timeout(g, "timeout", "a", 5);
-  catchErrorOp(g, "catchError", "a", () => ({ deps: ["b"], fn: relay }), { recipe: { ref: "handler" } });
+  catchErrorOp(g, "catchError", "a", toB("recover.relay"), { recipe: { ref: "handler" } });
   latestAsyncOp(g, "latestAsync", "a", async (x) => x, { recipe: { ref: "job" } });
-  concatMapOp(g, "concatMap", "a", () => ({ deps: ["b"], fn: relay }), { recipe: { ref: "follow" } });
+  concatMapOp(g, "concatMap", "a", toB("higher.relay"), { recipe: { ref: "follow" } });
   retryOp(g, "retry", { deps: ["a"], fn: reg.fwd(), options: { recipe: { ref: "fwd" } } }, { count: 1 });
   pausable(g, "pausable", "a"); historyOp(g, "history", "a", 3);
   pullable(g, "holder", "a", reg.page(), { recipe: { ref: "page" } });
+  more(g, reg, toB);
   return { cp: roundTrip(capture(g)), reg };
 };
 
@@ -1920,6 +1922,37 @@ test("C-61: every built-in recipe of the reference restores from an unedited che
     assert.ok(recipes.has(ref), `${ref} is built in the graph`);
   }
   assert.doesNotThrow(() => restore(cp, reg));
+});
+
+// R-checkpoint@6, compared the same in every package: the restore succeeds, and the restored graph's
+// capture equals the first one. Where a replace moved a dependency behind its dependent, restore
+// builds it first, so there the records are compared by id.
+test("R-checkpoint@6: every built-in recipe's nodes, captured, restored and captured again, cold and live", () => {
+  for (const live of [false, true]) {
+    const { cp, reg } = everyRecipe((g, reg, toB) => {
+      const inner = { deps: ["a"], fn: reg.fwd(), options: { recipe: { ref: "fwd" } } };
+      for (const op of [switchMapOp, mergeMapOp, exhaustMapOp]) op(g, op.name, "a", toB("higher.relay"), { recipe: { ref: "follow" } });
+      repeatOp(g, "repeat", inner, 2);
+      restartable(g, "restartable", { ...inner, ...inner.options });
+      if (!live) return;
+      for (const { id } of g.describe()) g.subscribe(`sink ${id}`, id);
+      g.set("a", 3);
+      g.set("b", 4);
+    });
+    assert.deepEqual(roundTrip(capture(restore(cp, reg))), cp);
+  }
+});
+
+test("R-checkpoint@6: a chain deeper than the call stack restores, each dependency made after its dependent", () => {
+  const depth = 12_000;
+  const g = createGraph();
+  g.state("a", 1);
+  for (let i = 0; i < depth; i++) pairwiseOp(g, `n${i}`, "a");
+  const { fn, ...rest } = g.definition("n0");
+  for (let i = 0; i + 1 < depth; i++) g.replace(`n${i}`, [`n${i + 1}`], fn, rest);
+  const cp = roundTrip(capture(g));
+  const byId = (c) => new Map(c.nodes.map((n) => [n.id, n]));
+  assert.deepEqual(byId(roundTrip(capture(restore(cp, compareRecipes)))), byId(cp));
 });
 
 test("C-61: a restore refuses a node given none of its dependencies, or one of them twice", () => {

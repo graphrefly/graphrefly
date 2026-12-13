@@ -158,7 +158,15 @@ export function createGraph({ report: hostReport, requireRecipe = false, timers 
   // is checked when it is made (R-request-order@7, graphrefly:D826), and there is nothing to follow
   // from it until then.
   const edgesOf = (n) => [...new Set([...n.deps, ...n.declaredDeps, ...(n.seedDeps ?? [])])];
-  const dependsOn = (n, targetId) => edgesOf(n).some((d) => d === targetId || (nodes.has(d) && dependsOn(nodeOf(d), targetId)));
+  // On an explicit list, so the call stack does not bound a chain's length.
+  const dependsOn = (n, targetId) => {
+    const seen = new Set(edgesOf(n));
+    for (const d of seen) { // a Set gives what is added while it is walked
+      if (d === targetId) return true;
+      if (nodes.has(d)) for (const e of edgesOf(nodeOf(d))) seen.add(e);
+    }
+    return false;
+  };
 
   function makeNode(id, kind, deps, fn, opts, initial) {
     assertLocalName(id);
@@ -168,8 +176,9 @@ export function createGraph({ report: hostReport, requireRecipe = false, timers 
     // R-request-order@7 (graphrefly:D826): nothing depends on a node that does not exist yet,
     // except through a seed that named it. Its dependencies, and those its own seed gives its first
     // lifetime, may not depend on it.
+    const named = [...nodes.values()].some((x) => x.seedDeps?.includes(id));
     for (const d of [...deps, ...(opts?.seed?.deps ?? [])]) {
-      if (d === id || (nodes.has(d) && dependsOn(nodeOf(d), id))) throw new KernelError(`node: ${id} would depend on itself through ${d}`);
+      if (d === id || (named && nodes.has(d) && dependsOn(nodeOf(d), id))) throw new KernelError(`node: ${id} would depend on itself through ${d}`);
     }
     // H4, optional (2026-11-08, for restore): { values?, ended?, state?, deps? } gives a computed
     // node its last array's values, terminal and private state without running its fn, and the
