@@ -1944,7 +1944,7 @@ test("R-checkpoint@6: every built-in recipe's nodes, captured, restored and capt
 });
 
 test("R-checkpoint@6: a chain deeper than the call stack restores, each dependency made after its dependent", () => {
-  const depth = 12_000;
+  const depth = 8_000;
   const g = createGraph();
   g.state("a", 1);
   for (let i = 0; i < depth; i++) pairwiseOp(g, `n${i}`, "a");

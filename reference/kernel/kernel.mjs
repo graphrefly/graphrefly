@@ -120,6 +120,7 @@ export const hostTimers = Object.freeze({ set: (fn, ms) => setTimeout(fn, ms), c
 // kernel holds them and calls neither function: where a timer comes from is no message behavior.
 export function createGraph({ report: hostReport, requireRecipe = false, timers = hostTimers } = {}) {
   const nodes = new Map();
+  const seedNamed = new Set(); // every id a seed has named: only such a node can be depended on before it is made
   const trace = [];
   // K10, D812 (decided by the user 2026-11-18): a graph may be created to require a recipe on every
   // computed instance, so a missing one is found when the instance is made and not at the next
@@ -176,7 +177,7 @@ export function createGraph({ report: hostReport, requireRecipe = false, timers 
     // R-request-order@7 (graphrefly:D826): nothing depends on a node that does not exist yet,
     // except through a seed that named it. Its dependencies, and those its own seed gives its first
     // lifetime, may not depend on it.
-    const named = [...nodes.values()].some((x) => x.seedDeps?.includes(id));
+    const named = seedNamed.has(id);
     for (const d of [...deps, ...(opts?.seed?.deps ?? [])]) {
       if (d === id || (named && nodes.has(d) && dependsOn(nodeOf(d), id))) throw new KernelError(`node: ${id} would depend on itself through ${d}`);
     }
@@ -190,6 +191,7 @@ export function createGraph({ report: hostReport, requireRecipe = false, timers 
       assertPayload(seed.ended);
     }
     const values = seed ? [...(seed.values ?? [])] : initial !== undefined ? [initial] : [];
+    for (const d of seed?.deps ?? []) seedNamed.add(d);
     const n = {
       id, kind, deps, fn,
       // F7 (decided by the user 2026-11-10): the declared dependencies, the definition's; `deps` is
